@@ -1,0 +1,278 @@
+// End-to-end API tests for the core inventory workflow and business rules.
+// Runs against a throwaway demo database (or DATABASE_URL if TEST_DATABASE_URL is set).
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'msims-test-'));
+process.env.DATA_MODE = 'demo';
+process.env.DATA_DIR = tmp;
+process.env.BACKUP_DIR = path.join(tmp, 'backups');
+process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || '';
+process.env.PG_PORT = String(56000 + Math.floor(Math.random() * 2000));
+
+const { initDb, db } = await import('../server/db/index.js');
+const { bootstrap } = await import('../server/seed/bootstrap.js');
+const { createApp } = await import('../server/app.js');
+
+let server, base;
+const jar = {};
+
+async function call(who, method, url, body, { raw = false, headers = {} } = {}) {
+  const h = { 'X-Requested-With': 'MediShop', ...headers };
+  if (jar[who]) h.Cookie = jar[who];
+  let payload;
+  if (body instanceof FormData) payload = body;
+  else if (body !== undefined) { h['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }
+  const res = await fetch(base + url, { method, headers: h, body: payload });
+  const set = res.headers.get('set-cookie');
+  if (set) jar[who] = set.split(';')[0];
+  if (raw) return res;
+  const data = res.headers.get('content-type')?.includes('json') ? await res.json() : await res.text();
+  return { status: res.status, data };
+}
+const login = (who, email, password) => call(who, 'POST', '/api/auth/login', { email, password });
+const plus = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+
+let supplierId, medId, batchA, batchB, batchC, saleId;
+
+before(async () => {
+  await initDb();
+  await bootstrap();
+  server = createApp().listen(0);
+  base = `http://127.0.0.1:${server.address().port}`;
+  assert.equal((await login('admin', 'admin@demo.pharmacy', 'Admin@123')).status, 200);
+  assert.equal((await login('pharm', 'pharmacist@demo.pharmacy', 'Pharma@123')).status, 200);
+  assert.equal((await login('staff', 'staff@demo.pharmacy', 'Staff@123')).status, 200);
+});
+
+after(async () => {
+  server?.close();
+  await db.close();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('authentication and CSRF header', async () => {
+  assert.equal((await login('x', 'admin@demo.pharmacy', 'wrong-pass1')).status, 401);
+  const me = await call('admin', 'GET', '/api/auth/me');
+  assert.equal(me.data.user.role, 'admin');
+  assert.equal(me.data.app.mode, 'demo');
+  const noHeader = await fetch(base + '/api/auth/logout', { method: 'POST' });
+  assert.equal(noHeader.status, 403);
+  assert.equal((await call('anon', 'GET', '/api/medicines')).status, 401);
+});
+
+test('role-based access control', async () => {
+  assert.equal((await call('staff', 'GET', '/api/medicines')).status, 200);
+  assert.equal((await call('staff', 'POST', '/api/sales/quote', { items: [{ medicine_id: 1, quantity: 1 }] })).status, 403);
+  assert.equal((await call('staff', 'GET', '/api/reports/profit')).status, 403);
+  assert.equal((await call('pharm', 'GET', '/api/users')).status, 403);
+  assert.equal((await call('pharm', 'POST', '/api/medicines', {})).status, 403);
+  const dash = await call('staff', 'GET', '/api/dashboard');
+  assert.equal(dash.status, 200);
+  assert.equal(dash.data.financial, false);
+  assert.equal(dash.data.sales, undefined, 'staff must not see sales figures');
+});
+
+test('create supplier and medicine with validation', async () => {
+  const bad = await call('admin', 'POST', '/api/suppliers', { name: 'X', gstin: 'NOTAGSTIN' });
+  assert.equal(bad.status, 422);
+  const s = await call('admin', 'POST', '/api/suppliers', { name: 'Test Distributor', phone: '+91 90000 00000', gstin: '27ABCDE1234F1Z5' });
+  assert.equal(s.status, 201);
+  supplierId = s.data.id;
+  const m = await call('admin', 'POST', '/api/medicines', {
+    name: 'Testamol 500', generic_name: 'Testamol', category: 'Test', gst_rate: 12, purchase_price: 10, selling_price: 20,
+    min_stock: 5, supplier_id: supplierId, schedule: 'OTC',
+    initial_batch: { batch_no: 'A1', expiry_date: plus(10), purchase_price: 10, selling_price: 20, quantity: 5 },
+  });
+  assert.equal(m.status, 201, JSON.stringify(m.data));
+  medId = m.data.id;
+  assert.match(m.data.code, /^MED-\d{4}$/);
+  const b2 = await call('pharm', 'POST', `/api/medicines/${medId}/batches`, { batch_no: 'B1', expiry_date: plus(200), purchase_price: 11, selling_price: 22, quantity: 10 });
+  assert.equal(b2.status, 201);
+  const b3 = await call('pharm', 'POST', `/api/medicines/${medId}/batches`, { batch_no: 'C-EXP', expiry_date: plus(-3), purchase_price: 9, selling_price: 18, quantity: 7 });
+  assert.equal(b3.status, 201);
+  const dup = await call('pharm', 'POST', `/api/medicines/${medId}/batches`, { batch_no: 'B1', expiry_date: plus(200), purchase_price: 11, selling_price: 22, quantity: 1 });
+  assert.equal(dup.status, 409);
+  const detail = await call('admin', 'GET', `/api/medicines/${medId}`);
+  assert.equal(detail.data.medicine.available, 15, 'expired batch is not counted as available');
+  assert.equal(detail.data.medicine.expired_qty, 7);
+  const byName = Object.fromEntries(detail.data.batches.map((b) => [b.batch_no, b.id]));
+  batchA = byName.A1; batchB = byName.B1; batchC = byName['C-EXP'];
+});
+
+test('billing uses FEFO and never sells expired stock', async () => {
+  const quote = await call('pharm', 'POST', '/api/sales/quote', { items: [{ medicine_id: medId, quantity: 8 }] });
+  assert.equal(quote.status, 200);
+  const alloc = quote.data.lines.map((l) => [l.batch_no, l.quantity]);
+  assert.deepEqual(alloc, [['A1', 5], ['B1', 3]], 'earliest-expiring eligible batch first, expired batch skipped');
+  // MRP inclusive of 12% GST: 5*20 + 3*22 = 166
+  assert.equal(quote.data.totals.subtotal, 166);
+  assert.equal(quote.data.totals.grand_total, 166);
+  assert.ok(Math.abs(quote.data.totals.tax_total - (166 - 166 / 1.12)) < 0.05);
+
+  const tooMany = await call('pharm', 'POST', '/api/sales', { items: [{ medicine_id: medId, quantity: 16 }], payment_method: 'cash' });
+  assert.equal(tooMany.status, 409);
+  assert.match(tooMany.data.error, /Only 15/);
+
+  const disc = await call('pharm', 'POST', '/api/sales', { items: [{ medicine_id: medId, quantity: 1, discount_percent: 50 }], payment_method: 'cash' });
+  assert.equal(disc.status, 409, 'discount above permitted limit is rejected');
+
+  const sale = await call('pharm', 'POST', '/api/sales', { items: [{ medicine_id: medId, quantity: 8 }], payment_method: 'upi', customer_name: 'Test Patient' });
+  assert.equal(sale.status, 201, JSON.stringify(sale.data));
+  saleId = sale.data.id;
+  assert.match(sale.data.invoice_no, /^INV\/\d{4}-\d{2}\/\d{5}$/);
+
+  const detail = await call('admin', 'GET', `/api/medicines/${medId}`);
+  const qty = Object.fromEntries(detail.data.batches.map((b) => [b.batch_no, b.quantity]));
+  assert.deepEqual(qty, { A1: 0, B1: 7, 'C-EXP': 7 });
+
+  const pdf = await call('pharm', 'GET', `/api/sales/${saleId}/pdf`, undefined, { raw: true });
+  assert.equal(pdf.status, 200);
+  assert.equal((await pdf.arrayBuffer()).byteLength > 1000, true);
+});
+
+test('scheduled drugs require prescriber details', async () => {
+  const m = await call('admin', 'POST', '/api/medicines', {
+    name: 'Rx-only Test', category: 'Test', gst_rate: 12, purchase_price: 5, selling_price: 10, min_stock: 1, schedule: 'H1',
+    initial_batch: { batch_no: 'RX1', expiry_date: plus(300), purchase_price: 5, selling_price: 10, quantity: 10 },
+  });
+  const noRx = await call('pharm', 'POST', '/api/sales', { items: [{ medicine_id: m.data.id, quantity: 1 }], payment_method: 'cash' });
+  assert.equal(noRx.status, 422);
+  const ok = await call('pharm', 'POST', '/api/sales', { items: [{ medicine_id: m.data.id, quantity: 1 }], payment_method: 'cash', customer_name: 'P', doctor_name: 'Dr Q' });
+  assert.equal(ok.status, 201);
+});
+
+test('stock can never go negative', async () => {
+  const r = await call('pharm', 'POST', '/api/stock/adjust', { batch_id: batchB, direction: 'out', quantity: 100, reason: 'test' });
+  assert.equal(r.status, 409);
+  const ok = await call('pharm', 'POST', '/api/stock/adjust', { batch_id: batchB, direction: 'in', quantity: 3, reason: 'Found in back store' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.after, 10);
+  const staff = await call('staff', 'POST', '/api/stock/adjust', { batch_id: batchB, direction: 'in', quantity: 1, reason: 'x' });
+  assert.equal(staff.status, 403);
+});
+
+test('expiry write-offs', async () => {
+  const notExpired = await call('pharm', 'POST', '/api/expiry/writeoff', { batch_id: batchB, quantity: 1, kind: 'expired' });
+  assert.equal(notExpired.status, 400);
+  const w = await call('pharm', 'POST', '/api/expiry/writeoff', { batch_id: batchC, quantity: 7, kind: 'expired', note: 'Sent for destruction' });
+  assert.equal(w.status, 200);
+  assert.equal(w.data.after, 0);
+  const sum = await call('pharm', 'GET', '/api/expiry/summary');
+  assert.equal(sum.status, 200);
+  assert.deepEqual(sum.data.windows, [30, 60, 90]);
+  const within30 = await call('pharm', 'GET', '/api/expiry/batches?bucket=30');
+  assert.ok(Array.isArray(within30.data));
+});
+
+test('purchases add stock only after verification', async () => {
+  const body = {
+    supplier_id: supplierId, supplier_invoice_no: 'T-001', invoice_date: plus(0),
+    items: [
+      { medicine_id: medId, batch_no: 'P1', expiry_date: plus(400), quantity: 20, free_quantity: 2, purchase_price: 10, selling_price: 21, gst_rate: 12 },
+      { medicine_id: medId, batch_no: 'B1', expiry_date: plus(200), quantity: 5, purchase_price: 11, selling_price: 22, gst_rate: 12 },
+    ],
+  };
+  const p = await call('admin', 'POST', '/api/purchases', body);
+  assert.equal(p.status, 201, JSON.stringify(p.data));
+  assert.equal((await call('admin', 'POST', '/api/purchases', body)).status, 409, 'duplicate supplier invoice blocked');
+  let det = await call('admin', 'GET', `/api/medicines/${medId}`);
+  assert.equal(det.data.medicine.available, 10, 'pending purchase does not change stock');
+  assert.equal((await call('pharm', 'POST', `/api/purchases/${p.data.id}/verify`)).status, 403);
+  const v = await call('admin', 'POST', `/api/purchases/${p.data.id}/verify`);
+  assert.equal(v.status, 200);
+  assert.equal(v.data.units, 27);
+  det = await call('admin', 'GET', `/api/medicines/${medId}`);
+  assert.equal(det.data.medicine.available, 37);
+  assert.equal((await call('admin', 'POST', `/api/purchases/${p.data.id}/verify`)).status, 409, 'cannot verify twice');
+
+  const mismatch = await call('admin', 'POST', '/api/purchases', { ...body, supplier_invoice_no: 'T-002', items: [{ ...body.items[1], expiry_date: plus(250) }] });
+  const v2 = await call('admin', 'POST', `/api/purchases/${mismatch.data.id}/verify`);
+  assert.equal(v2.status, 409, 'existing batch with different expiry is rejected');
+});
+
+test('cancelling a sale restores stock to the original batches', async () => {
+  const before = (await call('admin', 'GET', `/api/medicines/${medId}`)).data.batches.find((b) => b.batch_no === 'A1').quantity;
+  assert.equal((await call('pharm', 'POST', `/api/sales/${saleId}/cancel`, { reason: 'test' })).status, 403);
+  const c = await call('admin', 'POST', `/api/sales/${saleId}/cancel`, { reason: 'Customer returned' });
+  assert.equal(c.status, 200);
+  const after = (await call('admin', 'GET', `/api/medicines/${medId}`)).data.batches.find((b) => b.batch_no === 'A1').quantity;
+  assert.equal(after - before, 5);
+  assert.equal((await call('admin', 'POST', `/api/sales/${saleId}/cancel`, { reason: 'again' })).status, 409);
+});
+
+test('reports, exports, notifications, search, audit', async () => {
+  const list = await call('admin', 'GET', '/api/reports');
+  assert.ok(list.data.length >= 10);
+  for (const r of list.data) {
+    const j = await call('admin', 'GET', `/api/reports/${r.key}?from=${plus(-120)}&to=${plus(0)}`);
+    assert.equal(j.status, 200, `${r.key}: ${JSON.stringify(j.data)}`);
+    assert.ok(Array.isArray(j.data.rows));
+  }
+  const pdf = await call('admin', 'GET', '/api/reports/sales-daily?format=pdf', undefined, { raw: true });
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+  const xlsx = await call('admin', 'GET', '/api/reports/stock?format=xlsx', undefined, { raw: true });
+  assert.equal(xlsx.status, 200);
+  assert.ok((await xlsx.arrayBuffer()).byteLength > 3000);
+
+  const { syncAlerts } = await import('../server/lib/stock.js');
+  await syncAlerts();
+  const n = await call('staff', 'GET', '/api/notifications');
+  assert.ok(n.data.rows.some((x) => x.type === 'expired' || x.type === 'out_of_stock' || x.type === 'low_stock'));
+
+  const s = await call('staff', 'GET', '/api/search?q=Testamol');
+  assert.equal(s.data.medicines[0].name, 'Testamol 500');
+  assert.deepEqual(s.data.suppliers, [], 'staff cannot search suppliers by default');
+  const s2 = await call('admin', 'GET', '/api/search?q=P1');
+  assert.ok(s2.data.batches.some((b) => b.batch_no === 'P1'));
+
+  const a = await call('admin', 'GET', '/api/audit?q=stock_adjust');
+  assert.ok(a.data.rows.length >= 1);
+});
+
+test('settings and permissions take effect', async () => {
+  const s = await call('admin', 'GET', '/api/settings');
+  const perms = s.data.settings.permissions;
+  const upd = await call('admin', 'PUT', '/api/settings/permissions', { ...perms, staff: [...perms.staff, 'sales.create'] });
+  assert.equal(upd.status, 200);
+  assert.equal((await call('staff', 'POST', '/api/sales/quote', { items: [{ medicine_id: medId, quantity: 1 }] })).status, 200);
+  await call('admin', 'PUT', '/api/settings/permissions', perms);
+  assert.equal((await call('staff', 'POST', '/api/sales/quote', { items: [{ medicine_id: medId, quantity: 1 }] })).status, 403);
+  const exp = await call('admin', 'PUT', '/api/settings/expiry', { windows: [15, 45, 90], notify_within_days: 45 });
+  assert.deepEqual(exp.data.windows, [15, 45, 90]);
+  assert.deepEqual((await call('pharm', 'GET', '/api/expiry/summary')).data.windows, [15, 45, 90]);
+});
+
+test('user management safeguards', async () => {
+  const users = (await call('admin', 'GET', '/api/users')).data;
+  const me = users.find((u) => u.email === 'admin@demo.pharmacy');
+  const r = await call('admin', 'PUT', `/api/users/${me.id}`, { name: me.name, email: me.email, role: 'staff', is_active: true });
+  assert.equal(r.status, 409, 'cannot demote the last admin');
+  const weak = await call('admin', 'POST', '/api/users', { name: 'New', email: 'new@demo.pharmacy', role: 'staff', password: 'short' });
+  assert.equal(weak.status, 422);
+  const ok = await call('admin', 'POST', '/api/users', { name: 'New', email: 'new@demo.pharmacy', role: 'staff', password: 'Welcome123' });
+  assert.equal(ok.status, 201);
+});
+
+test('backup and restore round-trip', async () => {
+  const res = await call('admin', 'GET', '/api/backup/download', undefined, { raw: true });
+  const json = await res.text();
+  const payload = JSON.parse(json);
+  assert.ok(payload.tables.medicines.length > 40);
+  const before = (await call('admin', 'GET', `/api/medicines/${medId}`)).data.medicine.available;
+  await call('admin', 'POST', '/api/stock/adjust', { batch_id: batchB, direction: 'in', quantity: 50, reason: 'to be rolled back' });
+  const fd = new FormData();
+  fd.append('file', new Blob([json], { type: 'application/json' }), 'b.json');
+  fd.append('confirm', 'RESTORE');
+  const rr = await call('admin', 'POST', '/api/backup/restore', fd);
+  assert.equal(rr.status, 200, JSON.stringify(rr.data));
+  const after = (await call('admin', 'GET', `/api/medicines/${medId}`)).data.medicine.available;
+  assert.equal(after, before);
+  // sequences continue after restore
+  const m = await call('admin', 'POST', '/api/suppliers', { name: 'After restore' });
+  assert.equal(m.status, 201);
+});
