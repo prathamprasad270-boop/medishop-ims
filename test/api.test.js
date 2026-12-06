@@ -86,6 +86,11 @@ test('one-time migration removes accounts but preserves pharmacy data and saniti
   assert.equal(sanitized.tables.sales[0].user_id, null);
   fs.rmSync(oldBackupPath, { force: true });
 
+  await db.query(
+    `INSERT INTO settings (key, value) VALUES ('permissions', $1::jsonb)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [JSON.stringify({ staff: ['inventory.manage', 'sales.create'] })]
+  );
   const owner = await call('admin', 'POST', '/api/auth/register', { username: 'admin', password: 'Admin@123' });
   assert.equal(owner.status, 201);
   for (const [name, username, password, role] of [
@@ -125,14 +130,27 @@ test('legacy email accounts migrate to unique usernames', async () => {
   assert.deepEqual(rows.map((u) => u.username), ['legacy', 'legacy-1']);
 });
 
-test('first signup creates the owner and later signups are refused', async () => {
+test('additional self-registration creates an active limited-access account', async () => {
   const me = await call('admin', 'GET', '/api/auth/me');
   assert.equal(me.data.user.username, 'admin');
   assert.equal((await call('owner-status', 'GET', '/api/health')).data.setupRequired, false);
-  assert.equal((await call('second-owner', 'POST', '/api/auth/register', {
+  const signup = await call('new-user', 'POST', '/api/auth/register', {
+    username: 'secondowner', password: 'Welcome123',
+  });
+  assert.equal(signup.status, 201);
+  const newUser = await call('new-user', 'GET', '/api/auth/me');
+  assert.equal(newUser.data.user.username, 'secondowner');
+  assert.equal(newUser.data.user.role, 'staff');
+  assert.ok(newUser.data.user.permissions.includes('inventory.view'));
+  assert.equal(newUser.data.user.permissions.includes('inventory.manage'), false);
+  assert.equal(newUser.data.user.permissions.includes('sales.create'), false);
+  const stored = await db.one("SELECT is_active, registration_pending FROM users WHERE username = 'secondowner'");
+  assert.equal(stored.is_active, true);
+  assert.equal(stored.registration_pending, false);
+  assert.equal((await call('duplicate-user', 'POST', '/api/auth/register', {
     username: 'secondowner', password: 'Welcome123',
   })).status, 409);
-  assert.equal((await call('invalid-owner', 'POST', '/api/auth/register', {
+  assert.equal((await call('invalid-user', 'POST', '/api/auth/register', {
     username: 'invalid-name', password: 'Welcome123',
   })).status, 422);
   assert.equal((await call('admin', 'GET', '/api/users')).status, 404);
@@ -308,13 +326,9 @@ test('reports, exports, notifications, search, audit', async () => {
   assert.ok(a.data.rows.length >= 1);
 });
 
-test('settings and permissions take effect', async () => {
-  const s = await call('admin', 'GET', '/api/settings');
-  const perms = s.data.settings.permissions;
-  const upd = await call('admin', 'PUT', '/api/settings/permissions', { ...perms, staff: [...perms.staff, 'sales.create'] });
-  assert.equal(upd.status, 200);
-  assert.equal((await call('staff', 'POST', '/api/sales/quote', { items: [{ medicine_id: medId, quantity: 1 }] })).status, 200);
-  await call('admin', 'PUT', '/api/settings/permissions', perms);
+test('settings update while registered-account permissions stay limited', async () => {
+  const upd = await call('admin', 'PUT', '/api/settings/permissions', { staff: ['sales.create'] });
+  assert.equal(upd.status, 400, 'role permissions are no longer configurable');
   assert.equal((await call('staff', 'POST', '/api/sales/quote', { items: [{ medicine_id: medId, quantity: 1 }] })).status, 403);
   const exp = await call('admin', 'PUT', '/api/settings/expiry', { windows: [15, 45, 90], notify_within_days: 45 });
   assert.deepEqual(exp.data.windows, [15, 45, 90]);

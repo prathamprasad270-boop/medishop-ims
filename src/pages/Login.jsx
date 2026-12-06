@@ -74,10 +74,13 @@ export default function Login() {
               <button type="button" className="text-sm font-medium text-brand-700 hover:text-brand-900" onClick={() => setScreen('forgot')}>Forgot password?</button>
               <Button type="submit" size="lg" icon={LogIn} className="w-full" loading={f.submitting}>Sign in</Button>
             </form>
+            <p className="mt-5 text-center text-sm text-slate-600">
+              Need an account? <button type="button" className="font-semibold text-brand-700 hover:text-brand-900" onClick={() => setScreen('register')}>Create one</button>
+            </p>
           </>}
           {screen === 'setup' && setupRequired && <>
             <h2 className="text-2xl font-bold tracking-tight text-slate-900">Create your owner account</h2>
-            <p className="mt-1 text-sm text-slate-500">Choose a username and password. This is the only account allowed.</p>
+            <p className="mt-1 text-sm text-slate-500">This will be the owner account. Other people can register with limited access later.</p>
             <form className="mt-6 space-y-4" onSubmit={register}>
               {registration.errors._form && <Alert tone="red">{registration.errors._form}</Alert>}
               <Field label="Username" required error={registration.errors.username} hint="3–32 letters and numbers only."><Input autoComplete="username" autoFocus {...registration.bind('username')} /></Field>
@@ -87,9 +90,22 @@ export default function Login() {
               <Button type="submit" size="lg" className="w-full" loading={registration.submitting}>Create account</Button>
             </form>
           </>}
+          {screen === 'register' && !setupRequired && <>
+            <h2 className="text-2xl font-bold tracking-tight text-slate-900">Create an account</h2>
+            <p className="mt-1 text-sm text-slate-500">No approval needed. New accounts can view medicines, stock and expiry information.</p>
+            <form className="mt-6 space-y-4" onSubmit={register}>
+              {registration.errors._form && <Alert tone="red">{registration.errors._form}</Alert>}
+              <Field label="Username" required error={registration.errors.username} hint="3–32 letters and numbers only."><Input autoComplete="username" autoFocus {...registration.bind('username')} /></Field>
+              <Field label="Password" required error={registration.errors.password} hint="At least 8 characters, with a letter and a number.">
+                <PasswordInput autoComplete="new-password" {...registration.bind('password')} />
+              </Field>
+              <Button type="submit" size="lg" className="w-full" loading={registration.submitting}>Register</Button>
+            </form>
+            <button type="button" className="mt-5 w-full text-center text-sm font-medium text-brand-700 hover:text-brand-900" onClick={() => setScreen('login')}>Already have an account? Sign in</button>
+          </>}
           {screen === 'forgot' && <>
             <h2 className="text-2xl font-bold tracking-tight text-slate-900">Forgot password?</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-600">This single-owner account has no self-service password reset. Contact the person who manages your hosting service for help restoring access.</p>
+            <p className="mt-2 text-sm leading-6 text-slate-600">There is no self-service password reset. Contact the person who manages your hosting service for help restoring access.</p>
             <Button variant="secondary" className="mt-6 w-full" onClick={() => setScreen('login')}>Back to sign in</Button>
           </>}
         </div>

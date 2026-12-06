@@ -46,26 +46,32 @@ r.post('/register', ah(async (req, res) => {
     username: usernameRule,
     password: passwordRule,
   }), req.body);
-  const throttle = loginThrottle(`setup|${req.ip}`);
-  if (throttle.blocked) throw new HttpError(429, 'Too many setup attempts. Try again in 15 minutes.');
-  const owner = await db.tx(async (q) => {
+  const throttle = loginThrottle(`register|${req.ip}`);
+  if (throttle.blocked) throw new HttpError(429, 'Too many registration attempts. Try again in 15 minutes.');
+  const account = await db.tx(async (q) => {
     const setup = (await q(`SELECT value FROM app_meta WHERE key = 'owner_setup' FOR UPDATE`)).rows[0];
-    if (setup?.value !== 'open') throw new HttpError(409, 'The owner account has already been created.');
+    if (!setup || !['open', 'complete'].includes(setup.value)) {
+      throw new HttpError(409, 'Account registration is unavailable. Contact the person who manages the application.');
+    }
     const count = (await q('SELECT COUNT(*)::int AS n FROM users')).rows[0].n;
-    if (count > 0) throw new HttpError(409, 'The owner account has already been created.');
+    const isOwner = setup.value === 'open';
+    if (isOwner && count > 0) throw new HttpError(409, 'The owner account has already been created.');
+    if (!isOwner && !(await q("SELECT id FROM users WHERE role = 'admin' AND is_active = TRUE LIMIT 1")).rows.length) {
+      throw new HttpError(409, 'The owner account is unavailable. Contact the person who manages the application.');
+    }
     const hash = await bcrypt.hash(data.password, 11);
     const user = (await q(
       `INSERT INTO users (name, username, password_hash, role, is_active, registration_pending, must_change_password)
-       VALUES ($1, $2, $3, 'admin', TRUE, FALSE, FALSE)
+       VALUES ($1, $2, $3, $4, TRUE, FALSE, FALSE)
        RETURNING id, name, username, role`,
-      [data.username, data.username, hash]
+      [data.username, data.username, hash, isOwner ? 'admin' : 'staff']
     )).rows[0];
-    await q(`UPDATE app_meta SET value = 'complete' WHERE key = 'owner_setup'`);
-    await audit(q, { ip: req.ip, user: { id: user.id, name: user.username } }, 'create_owner', 'auth', user.id);
+    if (isOwner) await q(`UPDATE app_meta SET value = 'complete' WHERE key = 'owner_setup'`);
+    await audit(q, { ip: req.ip, user: { id: user.id, name: user.username } }, isOwner ? 'create_owner' : 'self_register', 'auth', user.id);
     return user;
   });
-  throttle.reset();
-  issueSession(res, owner);
+  throttle.record();
+  issueSession(res, account);
   res.status(201).json({ ok: true });
 }));
 

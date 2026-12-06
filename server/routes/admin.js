@@ -8,7 +8,7 @@ import { db } from '../db/index.js';
 import { config } from '../config.js';
 import { ah, parse, zs, audit, badRequest, paging, broadcast } from '../lib/core.js';
 import { requirePerm } from '../middleware/auth.js';
-import { getSettings, saveSetting, PERMISSIONS, DEFAULT_SETTINGS } from '../lib/settings.js';
+import { getSettings, saveSetting, DEFAULT_SETTINGS } from '../lib/settings.js';
 import { createBackup, restoreBackup, writeBackupFile, listBackupFiles } from '../lib/backup.js';
 import { syncAlerts } from '../lib/stock.js';
 
@@ -18,7 +18,7 @@ export const backup = Router();
 
 // ---------------- Settings ----------------
 settings.get('/', requirePerm('settings.manage'), ah(async (req, res) => {
-  res.json({ settings: await getSettings(), permissions: PERMISSIONS });
+  res.json({ settings: await getSettings() });
 }));
 
 // Read-only subset that every signed-in user needs (shop name, expiry windows, tax mode, discount cap).
@@ -60,17 +60,12 @@ const SECTION_SCHEMAS = {
     interval_hours: z.coerce.number().int().min(1).max(24 * 30),
     retention: z.coerce.number().int().min(1).max(365),
   }),
-  permissions: z.object({
-    pharmacist: z.array(z.string()).transform((a) => a.filter((p) => p in PERMISSIONS)),
-    staff: z.array(z.string()).transform((a) => a.filter((p) => p in PERMISSIONS)),
-  }),
 };
 
 settings.put('/:section', requirePerm('settings.manage'), ah(async (req, res) => {
   const section = req.params.section;
   const schema = SECTION_SCHEMAS[section];
   if (!schema) throw badRequest('Unknown settings section');
-  if (section === 'permissions' && !req.user.permissions.includes('users.manage')) throw badRequest('Only user managers can change permissions');
   const value = parse(schema, req.body);
   await db.tx(async (q) => {
     await saveSetting(q, section, value, req.user.id);

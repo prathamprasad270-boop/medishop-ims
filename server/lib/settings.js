@@ -24,7 +24,18 @@ export const PERMISSIONS = {
   'backup.manage': 'Backup and restore data',
 };
 
-export const ROLE_LOCKED = { admin: Object.keys(PERMISSIONS) };
+const ROLE_DEFAULTS = {
+  pharmacist: [
+    'inventory.view', 'stock.view', 'stock.adjust', 'expiry.view', 'expiry.writeoff',
+    'sales.view', 'sales.create', 'purchases.view', 'suppliers.view', 'reports.view',
+  ],
+  staff: ['inventory.view', 'stock.view', 'expiry.view'],
+};
+
+export const ROLE_LOCKED = {
+  admin: Object.keys(PERMISSIONS),
+  staff: ROLE_DEFAULTS.staff,
+};
 
 export const DEFAULT_SETTINGS = {
   shop: {
@@ -67,13 +78,6 @@ export const DEFAULT_SETTINGS = {
     interval_hours: 24,
     retention: 14,
   },
-  permissions: {
-    pharmacist: [
-      'inventory.view', 'stock.view', 'stock.adjust', 'expiry.view', 'expiry.writeoff',
-      'sales.view', 'sales.create', 'purchases.view', 'suppliers.view', 'reports.view',
-    ],
-    staff: ['inventory.view', 'stock.view', 'expiry.view'],
-  },
 };
 
 let cache = null;
@@ -108,7 +112,7 @@ export async function saveSetting(q, key, value, userId) {
 }
 
 export async function permissionsFor(role) {
-  if (role === 'admin') return ROLE_LOCKED.admin;
+  if (role in ROLE_LOCKED) return ROLE_LOCKED[role];
   const s = await getSettings();
-  return (s.permissions?.[role] || []).filter((p) => p in PERMISSIONS);
+  return (ROLE_DEFAULTS[role] || []).filter((p) => p in PERMISSIONS);
 }

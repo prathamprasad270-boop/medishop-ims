@@ -37,7 +37,7 @@ Demo and real data are **never mixed**:
 
 - `DATA_MODE=demo` (default) uses its own database (`data/demo-pg`), filled with **fictional** medicines, suppliers and 90 days of sales. A yellow "DEMO DATA" banner shows on every page.
 - `DATA_MODE=live` uses a separate database (`data/pharmacy-pg`, its own port). On first visit, create the owner account.
-- The app supports one owner account with a username and password. Public signups close after that account is created.
+- The first signup creates the owner account. After setup, anyone can register without approval; new accounts have limited, read-only access to medicine, stock and expiry information.
 - The one-time account migration removes previous user accounts and their password hashes while preserving inventory, sales, settings, and audit history. App-managed JSON backups are sanitized to remove old account hashes.
 - Each database records which mode it belongs to. The server **refuses to start** if the mode doesn't match. This stops a live database from being opened in demo mode, and the other way round.
 - `npm run db:reset-demo` deletes and recreates the demo database only. It refuses to run in live mode.
@@ -82,7 +82,7 @@ The schema is created automatically on first start (`server/db/schema.sql`). Use
 | **Purchases** | Supplier invoices with batch, expiry, quantity, free quantity, cost, MRP and GST. Purchases stay **pending** until verified, and only verification adds stock. Duplicate supplier invoices are blocked, and so are batch/expiry mismatches. |
 | **Suppliers** | All requested fields (GSTIN is validated), drug licence, products supplied, purchase history and statistics. |
 | **Reports** | Daily, weekly and monthly sales; sales register; sales & profit; GST summary by rate; Schedule H/H1/X register; stock; low stock; expiry; write-offs; movement ledger; purchases; suppliers. Date-range presets, including the financial year. **PDF and Excel export.** |
-| **Owner account** | A one-time owner setup with a username and password. Further public signups are disabled. Usernames contain only letters and numbers. |
+| **Accounts** | A one-time owner setup, followed by open self-registration. New accounts are active immediately with limited, read-only access to medicine, stock and expiry information. Usernames contain only letters and numbers. |
 | **Notifications** | Low stock, out of stock, upcoming expiry, expired batch, new or verified purchase, and large adjustments. Stock alerts **resolve themselves** when fixed. Bell menu plus a notification center. |
 | **Settings** | Shop info, GST details, invoice customisation, tax configuration, billing rules, stock & expiry thresholds, backup/restore, audit log. |
 
@@ -121,7 +121,7 @@ Backup files contain pharmacy business data but not login credentials, so keep t
 npm test
 ```
 
-16 end-to-end API tests run against a temporary database. They cover account migration and setup, login and CSRF, access controls, validation, FEFO allocation, blocking of expired stock, negative-stock protection, prescription rules, discount limits, write-offs, purchase verification, sale cancellation, reports and exports, notifications, search, settings and backup/restore.
+16 end-to-end API tests run against a temporary database. They cover account migration and setup, self-registration, login and CSRF, access controls, validation, FEFO allocation, blocking of expired stock, negative-stock protection, prescription rules, discount limits, write-offs, purchase verification, sale cancellation, reports and exports, notifications, search, settings and backup/restore.
 
 To run them against a real PostgreSQL server, set `TEST_DATABASE_URL=postgres://...` (use an empty database).
 

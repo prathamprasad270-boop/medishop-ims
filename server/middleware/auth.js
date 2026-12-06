@@ -69,13 +69,15 @@ export function loginThrottle(key) {
   const rec = attempts.get(key);
   if (rec && now - rec.first > 15 * 60 * 1000) attempts.delete(key);
   const cur = attempts.get(key);
+  const record = () => {
+    const r = attempts.get(key) || { count: 0, first: now };
+    r.count += 1;
+    attempts.set(key, r);
+  };
   return {
     blocked: !!cur && cur.count >= 5,
-    fail() {
-      const r = attempts.get(key) || { count: 0, first: now };
-      r.count += 1;
-      attempts.set(key, r);
-    },
+    fail: record,
+    record,
     reset() { attempts.delete(key); },
   };
 }
