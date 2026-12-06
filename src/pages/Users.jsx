@@ -15,7 +15,7 @@ function UserForm({ open, onClose, user, onSaved }) {
   const toast = useToast();
   const f = useForm({});
   useEffect(() => {
-    if (open) { f.setValues(user ? { name: user.name, email: user.email, role: user.role, is_active: user.is_active } : { name: '', email: '', role: 'staff', password: '' }); f.setErrors({}); }
+    if (open) { f.setValues(user ? { name: user.name, username: user.username, role: user.role, is_active: user.is_active } : { name: '', username: '', role: 'staff', password: '' }); f.setErrors({}); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, user]);
   const save = () => f.submit(async (v) => {
@@ -30,7 +30,7 @@ function UserForm({ open, onClose, user, onSaved }) {
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
         {f.errors._form && <Alert tone="red">{f.errors._form}</Alert>}
         <Field label="Full name" required error={f.errors.name}><Input {...f.bind('name')} /></Field>
-        <Field label="Email (login)" required error={f.errors.email}><Input type="email" {...f.bind('email')} /></Field>
+        <Field label="Username" required error={f.errors.username}><Input autoComplete="username" {...f.bind('username')} /></Field>
         <Field label="Role" error={f.errors.role} hint={ROLE_INFO[f.values.role]}>
           <Select {...f.bind('role')}><option value="admin">Admin</option><option value="pharmacist">Pharmacist</option><option value="staff">Staff</option></Select>
         </Field>
@@ -74,7 +74,7 @@ export default function UsersPage() {
         <ErrorState error={error} onRetry={reload} />
         {loading && !data ? <Loading /> : data && (
           <Table rows={data} columns={[
-            { key: 'n', label: 'Name', render: (u) => <div><p className="font-semibold">{u.name}{u.id === me.id && <span className="ml-1 text-xs text-slate-400">(you)</span>}</p><p className="text-xs text-slate-500">{u.email}</p></div> },
+            { key: 'n', label: 'Name', render: (u) => <div><p className="font-semibold">{u.name}{u.id === me.id && <span className="ml-1 text-xs text-slate-400">(you)</span>}</p><p className="text-xs text-slate-500">@{u.username}</p></div> },
             { key: 'r', label: 'Role', render: (u) => <Badge tone={u.role === 'admin' ? 'violet' : u.role === 'pharmacist' ? 'blue' : 'slate'}>{ROLE_LABELS[u.role]}</Badge> },
             { key: 's', label: 'Status', render: (u) => (u.registration_pending ? <Badge tone="amber">Awaiting approval</Badge> : u.is_active ? <Badge tone="green">Active</Badge> : <Badge tone="red">Disabled</Badge>) },
             { key: 'p', label: 'Password', hideOn: 'md', render: (u) => (u.must_change_password ? <Badge tone="amber">Temporary</Badge> : <span className="text-xs text-slate-500">Set</span>) },

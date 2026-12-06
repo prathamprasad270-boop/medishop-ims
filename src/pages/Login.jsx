@@ -5,9 +5,9 @@ import { useAuth } from '../lib/app-state.jsx';
 import { Button, Field, Input, PasswordInput, Alert, useForm } from '../components/ui.jsx';
 
 const DEMO = [
-  ['Admin', 'admin@demo.pharmacy', 'Admin@123'],
-  ['Pharmacist', 'pharmacist@demo.pharmacy', 'Pharma@123'],
-  ['Staff', 'staff@demo.pharmacy', 'Staff@123'],
+  ['Admin', 'admin', 'Admin@123'],
+  ['Pharmacist', 'pharmacist', 'Pharma@123'],
+  ['Staff', 'staff', 'Staff@123'],
 ];
 
 export default function Login() {
@@ -15,8 +15,8 @@ export default function Login() {
   const [mode, setMode] = useState(null);
   const [screen, setScreen] = useState('login');
   const [notice, setNotice] = useState('');
-  const f = useForm({ email: '', password: '' });
-  const registration = useForm({ name: '', email: '', password: '', confirm: '' });
+  const f = useForm({ username: '', password: '' });
+  const registration = useForm({ username: '', password: '' });
   useEffect(() => { api('/health').then((h) => setMode(h.mode)).catch(() => {}); }, []);
 
   const submit = (e) => {
@@ -30,17 +30,12 @@ export default function Login() {
   const register = (e) => {
     e?.preventDefault();
     registration.submit(async (v) => {
-      if (v.password !== v.confirm) {
-        const error = new Error('Passwords do not match');
-        error.details = { fields: { confirm: 'Passwords do not match' } };
-        throw error;
-      }
       const result = await api('/auth/register', {
         method: 'POST',
-        body: { name: v.name, email: v.email, password: v.password },
+        body: v,
       });
-      f.setValues({ email: v.email, password: '' });
-      registration.setValues({ name: '', email: '', password: '', confirm: '' });
+      f.setValues({ username: v.username, password: '' });
+      registration.setValues({ username: '', password: '' });
       setNotice(result.message);
       setScreen('login');
     }).catch(() => {});
@@ -80,7 +75,7 @@ export default function Login() {
             <form className="mt-6 space-y-4" onSubmit={submit}>
               {notice && <Alert tone="green">{notice}</Alert>}
               {f.errors._form && <Alert tone="red">{f.errors._form}</Alert>}
-              <Field label="Email" error={f.errors.email}><Input type="email" autoComplete="username" autoFocus {...f.bind('email')} /></Field>
+              <Field label="Username" error={f.errors.username}><Input autoComplete="username" autoFocus {...f.bind('username')} /></Field>
               <Field label="Password" error={f.errors.password}><PasswordInput autoComplete="current-password" {...f.bind('password')} /></Field>
               <div className="flex items-center justify-between text-sm">
                 <button type="button" className="font-medium text-brand-700 hover:text-brand-900" onClick={() => { setNotice(''); setScreen('forgot'); }}>Forgot password?</button>
@@ -94,13 +89,9 @@ export default function Login() {
             <p className="mt-1 text-sm text-slate-500">New accounts are Staff accounts and require administrator approval.</p>
             <form className="mt-6 space-y-4" onSubmit={register}>
               {registration.errors._form && <Alert tone="red">{registration.errors._form}</Alert>}
-              <Field label="Full name" required error={registration.errors.name}><Input autoComplete="name" autoFocus {...registration.bind('name')} /></Field>
-              <Field label="Email" required error={registration.errors.email}><Input type="email" autoComplete="email" {...registration.bind('email')} /></Field>
+              <Field label="Username" required error={registration.errors.username} hint="3–32 characters: letters, numbers, dots, underscores or hyphens."><Input autoComplete="username" autoFocus {...registration.bind('username')} /></Field>
               <Field label="Password" required error={registration.errors.password} hint="At least 8 characters, with a letter and a number.">
                 <PasswordInput autoComplete="new-password" {...registration.bind('password')} />
-              </Field>
-              <Field label="Confirm password" required error={registration.errors.confirm}>
-                <PasswordInput autoComplete="new-password" {...registration.bind('confirm')} />
               </Field>
               <Button type="submit" size="lg" icon={UserPlus} className="w-full" loading={registration.submitting}>Request account</Button>
               <p className="text-center text-sm text-slate-500">Already registered? <button type="button" className="font-medium text-brand-700 hover:text-brand-900" onClick={() => setScreen('login')}>Sign in</button></p>
@@ -115,10 +106,10 @@ export default function Login() {
             <div className="mt-8 rounded-xl border border-amber-200 bg-amber-50 p-4">
               <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-900"><FlaskConical className="size-3.5" />Demo mode — sample accounts</p>
               <div className="mt-2 grid gap-1.5">
-                {DEMO.map(([role, email, pw]) => (
-                  <button key={email} type="button" onClick={() => f.setValues({ email, password: pw })}
+                {DEMO.map(([role, username, pw]) => (
+                  <button key={username} type="button" onClick={() => f.setValues({ username, password: pw })}
                     className="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-left text-xs ring-1 ring-amber-200 hover:ring-amber-400">
-                    <span className="font-semibold text-slate-700">{role}</span><span className="text-slate-500">{email}</span>
+                    <span className="font-semibold text-slate-700">{role}</span><span className="text-slate-500">{username}</span>
                   </button>
                 ))}
               </div>

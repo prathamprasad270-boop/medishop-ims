@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS app_meta (
 CREATE TABLE IF NOT EXISTS users (
   id             SERIAL PRIMARY KEY,
   name           TEXT NOT NULL,
-  email          TEXT NOT NULL,
+  username       TEXT NOT NULL,
+  email          TEXT,
   password_hash  TEXT NOT NULL,
   role           TEXT NOT NULL CHECK (role IN ('admin','pharmacist','staff')),
   is_active      BOOLEAN NOT NULL DEFAULT TRUE,
@@ -18,8 +19,11 @@ CREATE TABLE IF NOT EXISTS users (
   created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE users ADD COLUMN IF NOT EXISTS username TEXT;
+ALTER TABLE users ALTER COLUMN email DROP NOT NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS registration_pending BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE UNIQUE INDEX IF NOT EXISTS users_email_uq ON users (lower(email));
+CREATE UNIQUE INDEX IF NOT EXISTS users_username_uq ON users (lower(username));
 
 CREATE TABLE IF NOT EXISTS settings (
   key        TEXT PRIMARY KEY,

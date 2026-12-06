@@ -13,7 +13,7 @@ async function main() {
   const server = app.listen(config.port, () => {
     console.log(`\nMediShop IMS API running on http://localhost:${config.port}`);
     console.log(`  Data mode: ${config.mode.toUpperCase()}   Database: ${db.label}`);
-    if (config.mode === 'demo') console.log('  Demo logins: admin@demo.pharmacy / Admin@123, pharmacist@demo.pharmacy / Pharma@123, staff@demo.pharmacy / Staff@123');
+    if (config.mode === 'demo') console.log('  Demo logins: admin / Admin@123, pharmacist / Pharma@123, staff / Staff@123');
   });
   server.on('error', async (e) => {
     console.error(e.code === 'EADDRINUSE'

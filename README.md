@@ -22,11 +22,11 @@ Open **http://localhost:5173**. The first start creates the demo database (takes
 
 Demo logins (also shown on the sign-in page in demo mode):
 
-| Role | Email | Password |
+| Role | Username | Password |
 |---|---|---|
-| Admin | admin@demo.pharmacy | Admin@123 |
-| Pharmacist | pharmacist@demo.pharmacy | Pharma@123 |
-| Staff | staff@demo.pharmacy | Staff@123 |
+| Admin | admin | Admin@123 |
+| Pharmacist | pharmacist | Pharma@123 |
+| Staff | staff | Staff@123 |
 
 ### Production-style run (one process, one port)
 
@@ -43,10 +43,11 @@ Demo and real data are **never mixed**:
 
 - `DATA_MODE=demo` (default) uses its own database (`data/demo-pg`), filled with **fictional** medicines, suppliers and 90 days of sales. A yellow "DEMO DATA" banner shows on every page.
 - `DATA_MODE=live` uses a separate database (`data/pharmacy-pg`, its own port). It starts empty, with only an administrator account.
+- Accounts use usernames instead of email addresses. When upgrading an existing database, usernames are generated from each account's old email prefix (for example, `admin@shop.test` becomes `admin`); an administrator can edit them in **User Management**.
 - Each database records which mode it belongs to. The server **refuses to start** if the mode doesn't match. This stops a live database from being opened in demo mode, and the other way round.
 - `npm run db:reset-demo` deletes and recreates the demo database only. It refuses to run in live mode.
 
-**To start using it for real:** copy `.env.example` to `.env`, then set `DATA_MODE=live` and `ADMIN_PASSWORD=...`. Run `npm start` and sign in. You'll be asked to change the password. Then go to **Settings → Pharmacy** and enter your shop name, GSTIN and drug licence number.
+**To start using it for real:** copy `.env.example` to `.env`, then set `DATA_MODE=live`, `ADMIN_USERNAME=...` and `ADMIN_PASSWORD=...`. Run `npm start` and sign in. You'll be asked to change the password. Then go to **Settings → Pharmacy** and enter your shop name, GSTIN and drug licence number.
 
 ## The built-in database
 

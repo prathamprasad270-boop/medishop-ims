@@ -33,7 +33,7 @@ export async function authenticate(req, res, next) {
       throw new HttpError(401, 'Your session has expired. Please sign in again.');
     }
     const user = await db.one(
-      'SELECT id, name, email, role, is_active, must_change_password FROM users WHERE id = $1',
+      'SELECT id, name, username, role, is_active, must_change_password FROM users WHERE id = $1',
       [payload.sub]
     );
     if (!user || !user.is_active) throw new HttpError(401, 'Account is disabled');
@@ -62,7 +62,7 @@ export function requirePerm(...perms) {
   };
 }
 
-// Simple in-memory login throttle: 5 failed attempts per email+IP per 15 minutes.
+// Simple in-memory login throttle: 5 failed attempts per username+IP per 15 minutes.
 const attempts = new Map();
 export function loginThrottle(key) {
   const now = Date.now();

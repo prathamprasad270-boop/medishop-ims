@@ -14,6 +14,10 @@ if (!['demo', 'live'].includes(mode)) {
 
 const dataDir = path.resolve(ROOT, process.env.DATA_DIR || 'data');
 fs.mkdirSync(dataDir, { recursive: true });
+const adminUsername = (process.env.ADMIN_USERNAME || 'admin').trim();
+if (!/^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$/.test(adminUsername)) {
+  throw new Error('ADMIN_USERNAME must be 3–32 characters: letters, numbers, dots, underscores or hyphens.');
+}
 
 export function secretFile(name, bytes = 24) {
   const file = path.join(dataDir, name);
@@ -52,6 +56,6 @@ export const config = {
   backupDir: path.resolve(ROOT, process.env.BACKUP_DIR || path.join('backups', mode)),
   jwtSecret: loadSecret(),
   sessionHours: Number(process.env.SESSION_HOURS || 10),
-  adminEmail: process.env.ADMIN_EMAIL || 'admin@pharmacy.local',
+  adminUsername,
   adminPassword: process.env.ADMIN_PASSWORD || '',
 };

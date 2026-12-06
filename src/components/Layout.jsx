@@ -226,7 +226,7 @@ function UserMenu() {
       </button>
       {open && (
         <div className="absolute right-0 top-12 z-50 w-56 rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
-          <div className="border-b border-slate-100 px-4 py-2.5"><p className="truncate text-sm font-semibold">{user.name}</p><p className="truncate text-xs text-slate-500">{user.email}</p></div>
+          <div className="border-b border-slate-100 px-4 py-2.5"><p className="truncate text-sm font-semibold">{user.name}</p><p className="truncate text-xs text-slate-500">@{user.username}</p></div>
           <button onClick={() => { setPw(true); setOpen(false); }} className="flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-slate-50"><KeyRound className="size-4 text-slate-400" />Change password</button>
           <button onClick={logout} className="flex w-full items-center gap-2 px-4 py-2 text-sm text-red-600 hover:bg-red-50"><LogOut className="size-4" />Log out</button>
         </div>

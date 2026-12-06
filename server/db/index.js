@@ -184,10 +184,30 @@ export async function initDb() {
     : await initBuiltIn();
   const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
   await execMulti(schema);
+  await migrateUsernames();
   await driver.query(
     `INSERT INTO app_meta (key, value) VALUES ('schema_version', '1') ON CONFLICT (key) DO NOTHING`
   );
   return driver;
+}
+
+export async function migrateUsernames() {
+  const rows = (await driver.query(
+    'SELECT id, email FROM users WHERE username IS NULL ORDER BY id'
+  )).rows;
+  for (const row of rows) {
+    const prefix = String(row.email || '').split('@')[0].toLowerCase();
+    const cleaned = prefix.replace(/[^a-z0-9._-]/g, '-').replace(/^[^a-z0-9]+/, '').slice(0, 32);
+    const base = /^[a-z0-9]/.test(cleaned) && cleaned.length >= 3 ? cleaned : `user${row.id}`;
+    let username = base;
+    let suffix = 1;
+    while ((await driver.query('SELECT 1 FROM users WHERE lower(username) = lower($1)', [username])).rowCount) {
+      const ending = `-${suffix++}`;
+      username = `${base.slice(0, 32 - ending.length)}${ending}`;
+    }
+    await driver.query('UPDATE users SET username = $1 WHERE id = $2', [username, row.id]);
+  }
+  await driver.query('ALTER TABLE users ALTER COLUMN username SET NOT NULL');
 }
 
 async function execMulti(sql) {

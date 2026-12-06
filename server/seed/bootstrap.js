@@ -35,11 +35,11 @@ export async function bootstrap() {
   const generated = !config.adminPassword;
   const password = config.adminPassword || `${crypto.randomBytes(6).toString('base64url')}9a`;
   await db.query(
-    `INSERT INTO users (name, email, password_hash, role, must_change_password) VALUES ('Administrator', $1, $2, 'admin', TRUE)`,
-    [config.adminEmail, await bcrypt.hash(password, 11)]
+    `INSERT INTO users (name, username, password_hash, role, must_change_password) VALUES ('Administrator', $1, $2, 'admin', TRUE)`,
+    [config.adminUsername, await bcrypt.hash(password, 11)]
   );
   console.log('\n================ FIRST ADMIN ACCOUNT ================');
-  console.log(`  Email:    ${config.adminEmail}`);
+  console.log(`  Username: ${config.adminUsername}`);
   console.log(`  Password: ${generated ? password : '(from ADMIN_PASSWORD)'}`);
   console.log('  You will be asked to change this password at first login.');
   console.log('=====================================================\n');

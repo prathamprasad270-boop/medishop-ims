@@ -13,7 +13,7 @@ process.env.BACKUP_DIR = path.join(tmp, 'backups');
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || '';
 process.env.PG_PORT = String(56000 + Math.floor(Math.random() * 2000));
 
-const { initDb, db } = await import('../server/db/index.js');
+const { initDb, db, migrateUsernames } = await import('../server/db/index.js');
 const { bootstrap } = await import('../server/seed/bootstrap.js');
 const { createApp } = await import('../server/app.js');
 
@@ -33,7 +33,7 @@ async function call(who, method, url, body, { raw = false, headers = {} } = {}) 
   const data = res.headers.get('content-type')?.includes('json') ? await res.json() : await res.text();
   return { status: res.status, data };
 }
-const login = (who, email, password) => call(who, 'POST', '/api/auth/login', { email, password });
+const login = (who, username, password) => call(who, 'POST', '/api/auth/login', { username, password });
 const plus = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 
 let supplierId, medId, batchA, batchB, batchC, saleId;
@@ -43,9 +43,9 @@ before(async () => {
   await bootstrap();
   server = createApp().listen(0);
   base = `http://127.0.0.1:${server.address().port}`;
-  assert.equal((await login('admin', 'admin@demo.pharmacy', 'Admin@123')).status, 200);
-  assert.equal((await login('pharm', 'pharmacist@demo.pharmacy', 'Pharma@123')).status, 200);
-  assert.equal((await login('staff', 'staff@demo.pharmacy', 'Staff@123')).status, 200);
+  assert.equal((await login('admin', 'admin', 'Admin@123')).status, 200);
+  assert.equal((await login('pharm', 'pharmacist', 'Pharma@123')).status, 200);
+  assert.equal((await login('staff', 'staff', 'Staff@123')).status, 200);
 });
 
 after(async () => {
@@ -55,7 +55,8 @@ after(async () => {
 });
 
 test('authentication and CSRF header', async () => {
-  assert.equal((await login('x', 'admin@demo.pharmacy', 'wrong-pass1')).status, 401);
+  assert.equal((await login('x', 'admin', 'wrong-pass1')).status, 401);
+  assert.equal((await call('email-login', 'POST', '/api/auth/login', { username: 'admin@demo.pharmacy', password: 'Admin@123' })).status, 422);
   const me = await call('admin', 'GET', '/api/auth/me');
   assert.equal(me.data.user.role, 'admin');
   assert.equal(me.data.app.mode, 'demo');
@@ -64,30 +65,44 @@ test('authentication and CSRF header', async () => {
   assert.equal((await call('anon', 'GET', '/api/medicines')).status, 401);
 });
 
+test('legacy email accounts migrate to unique usernames', async () => {
+  await db.query('ALTER TABLE users ALTER COLUMN username DROP NOT NULL');
+  await db.query(
+    `INSERT INTO users (name, username, email, password_hash, role, is_active)
+     VALUES ('Legacy One', NULL, 'legacy@old.test', 'unused', 'staff', FALSE),
+            ('Legacy Two', NULL, 'legacy@another.test', 'unused', 'staff', FALSE)`
+  );
+  await migrateUsernames();
+  const rows = await db.many("SELECT username FROM users WHERE email IN ('legacy@old.test', 'legacy@another.test') ORDER BY id");
+  assert.deepEqual(rows.map((u) => u.username), ['legacy', 'legacy-1']);
+});
+
 test('public registration creates Staff accounts that require admin approval', async () => {
   const signup = await call('new-user', 'POST', '/api/auth/register', {
-    name: 'Pending Staff',
-    email: 'pending@demo.pharmacy',
+    username: 'pending-staff',
     password: 'Welcome123',
     role: 'admin',
   });
   assert.equal(signup.status, 201, JSON.stringify(signup.data));
   assert.match(signup.data.message, /administrator must approve/i);
-  const pending = (await call('admin', 'GET', '/api/users')).data.find((u) => u.email === 'pending@demo.pharmacy');
+  const pending = (await call('admin', 'GET', '/api/users')).data.find((u) => u.username === 'pending-staff');
   assert.equal(pending.role, 'staff', 'public registration cannot select a privileged role');
   assert.equal(pending.is_active, false);
   assert.equal(pending.registration_pending, true);
-  assert.equal((await login('new-user', 'pending@demo.pharmacy', 'Welcome123')).status, 403);
+  assert.equal((await login('new-user', 'pending-staff', 'Welcome123')).status, 403);
 
   const approved = await call('admin', 'PUT', `/api/users/${pending.id}`, {
-    name: pending.name, email: pending.email, role: pending.role, is_active: true,
+    name: pending.name, username: pending.username, role: pending.role, is_active: true,
   });
   assert.equal(approved.status, 200);
   assert.equal(approved.data.registration_pending, false);
-  assert.equal((await login('new-user', 'pending@demo.pharmacy', 'Welcome123')).status, 200);
+  assert.equal((await login('new-user', 'pending-staff', 'Welcome123')).status, 200);
   assert.equal((await call('other-user', 'POST', '/api/auth/register', {
-    name: 'Duplicate', email: 'pending@demo.pharmacy', password: 'Welcome123',
+    username: 'PENDING-STAFF', password: 'Welcome123',
   })).status, 409);
+  assert.equal((await call('invalid-user', 'POST', '/api/auth/register', {
+    username: 'a!', password: 'Welcome123',
+  })).status, 422);
 });
 
 test('role-based access control', async () => {
@@ -275,12 +290,12 @@ test('settings and permissions take effect', async () => {
 
 test('user management safeguards', async () => {
   const users = (await call('admin', 'GET', '/api/users')).data;
-  const me = users.find((u) => u.email === 'admin@demo.pharmacy');
-  const r = await call('admin', 'PUT', `/api/users/${me.id}`, { name: me.name, email: me.email, role: 'staff', is_active: true });
+  const me = users.find((u) => u.username === 'admin');
+  const r = await call('admin', 'PUT', `/api/users/${me.id}`, { name: me.name, username: me.username, role: 'staff', is_active: true });
   assert.equal(r.status, 409, 'cannot demote the last admin');
-  const weak = await call('admin', 'POST', '/api/users', { name: 'New', email: 'new@demo.pharmacy', role: 'staff', password: 'short' });
+  const weak = await call('admin', 'POST', '/api/users', { name: 'New', username: 'new-staff', role: 'staff', password: 'short' });
   assert.equal(weak.status, 422);
-  const ok = await call('admin', 'POST', '/api/users', { name: 'New', email: 'new@demo.pharmacy', role: 'staff', password: 'Welcome123' });
+  const ok = await call('admin', 'POST', '/api/users', { name: 'New', username: 'new-staff', role: 'staff', password: 'Welcome123' });
   assert.equal(ok.status, 201);
 });
 
@@ -289,6 +304,10 @@ test('backup and restore round-trip', async () => {
   const json = await res.text();
   const payload = JSON.parse(json);
   assert.ok(payload.tables.medicines.length > 40);
+  payload.tables.users = payload.tables.users.map((user) => {
+    const { username, ...legacyUser } = user;
+    return { ...legacyUser, email: `${username}@legacy.test` };
+  });
   const before = (await call('admin', 'GET', `/api/medicines/${medId}`)).data.medicine.available;
   await call('admin', 'POST', '/api/stock/adjust', { batch_id: batchB, direction: 'in', quantity: 50, reason: 'to be rolled back' });
   const fd = new FormData();

@@ -8,9 +8,9 @@ import { nextCounter, financialYear, todayStr, round2 } from '../lib/core.js';
 import { config } from '../config.js';
 
 export const DEMO_USERS = [
-  { name: 'Asha Kulkarni', email: 'admin@demo.pharmacy', password: 'Admin@123', role: 'admin' },
-  { name: 'Rohan Mehta', email: 'pharmacist@demo.pharmacy', password: 'Pharma@123', role: 'pharmacist' },
-  { name: 'Neha Patil', email: 'staff@demo.pharmacy', password: 'Staff@123', role: 'staff' },
+  { name: 'Asha Kulkarni', username: 'admin', password: 'Admin@123', role: 'admin' },
+  { name: 'Rohan Mehta', username: 'pharmacist', password: 'Pharma@123', role: 'pharmacist' },
+  { name: 'Neha Patil', username: 'staff', password: 'Staff@123', role: 'staff' },
 ];
 
 // Deterministic pseudo-random generator so every demo database looks the same.
@@ -88,7 +88,7 @@ export async function seedDemo() {
   const t0 = Date.now();
 
   for (const u of DEMO_USERS) {
-    await db.query('INSERT INTO users (name, email, password_hash, role) VALUES ($1,$2,$3,$4)', [u.name, u.email, await bcrypt.hash(u.password, 10), u.role]);
+    await db.query('INSERT INTO users (name, username, password_hash, role) VALUES ($1,$2,$3,$4)', [u.name, u.username, await bcrypt.hash(u.password, 10), u.role]);
   }
   const userIds = (await db.many('SELECT id, role FROM users ORDER BY id')).map((u) => u.id);
   const [adminId, pharmId] = userIds;

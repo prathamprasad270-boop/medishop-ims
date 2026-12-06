@@ -15,16 +15,20 @@ export const passwordRule = z.string()
   .regex(/[A-Za-z]/, 'Password must contain a letter')
   .regex(/[0-9]/, 'Password must contain a number');
 
+export const usernameRule = z.string().trim().min(3, 'Username must be at least 3 characters')
+  .max(32, 'Username must be at most 32 characters')
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'Use letters, numbers, dots, underscores or hyphens; start with a letter or number');
+
 r.post('/login', ah(async (req, res) => {
-  const { email, password } = parse(z.object({ email: z.string().trim().min(1, 'Email is required'), password: z.string().min(1, 'Password is required') }), req.body);
-  const throttle = loginThrottle(`${email.toLowerCase()}|${req.ip}`);
+  const { username, password } = parse(z.object({ username: usernameRule, password: z.string().min(1, 'Password is required') }), req.body);
+  const throttle = loginThrottle(`${username.toLowerCase()}|${req.ip}`);
   if (throttle.blocked) throw new HttpError(429, 'Too many failed attempts. Try again in 15 minutes.');
-  const user = await db.one('SELECT * FROM users WHERE lower(email) = lower($1)', [email]);
+  const user = await db.one('SELECT * FROM users WHERE lower(username) = lower($1)', [username]);
   const ok = user && (await bcrypt.compare(password, user.password_hash));
   if (!ok) {
     throttle.fail();
-    await audit(db.query, { ip: req.ip, user: { name: email } }, 'login_failed', 'auth', null);
-    throw new HttpError(401, 'Incorrect email or password');
+    await audit(db.query, { ip: req.ip, user: { name: username } }, 'login_failed', 'auth', null);
+    throw new HttpError(401, 'Incorrect username or password');
   }
   if (!user.is_active) throw new HttpError(403, 'This account is awaiting administrator approval or has been deactivated. Contact the administrator.');
   throttle.reset();
@@ -36,26 +40,25 @@ r.post('/login', ah(async (req, res) => {
 
 r.post('/register', ah(async (req, res) => {
   const data = parse(z.object({
-    name: z.string().trim().min(1, 'Required').max(100),
-    email: z.string().trim().email('Invalid email').max(150),
+    username: usernameRule,
     password: passwordRule,
   }), req.body);
   const throttle = loginThrottle(`register|${req.ip}`);
   if (throttle.blocked) throw new HttpError(429, 'Too many registration attempts. Try again in 15 minutes.');
   await db.tx(async (q) => {
-    const duplicate = (await q('SELECT 1 FROM users WHERE lower(email) = lower($1)', [data.email])).rows[0];
+    const duplicate = (await q('SELECT 1 FROM users WHERE lower(username) = lower($1)', [data.username])).rows[0];
     if (duplicate) {
       throttle.fail();
-      throw new HttpError(409, 'An account with this email already exists');
+      throw new HttpError(409, 'That username is already taken');
     }
     const hash = await bcrypt.hash(data.password, 11);
     const user = (await q(
-      `INSERT INTO users (name, email, password_hash, role, is_active, registration_pending)
+      `INSERT INTO users (name, username, password_hash, role, is_active, registration_pending)
        VALUES ($1, $2, $3, 'staff', FALSE, TRUE)
-       RETURNING id, email`,
-      [data.name, data.email, hash]
+       RETURNING id, username`,
+      [data.username, data.username, hash]
     )).rows[0];
-    await audit(q, req, 'register', 'user', user.id, { email: user.email, role: 'staff' });
+    await audit(q, req, 'register', 'user', user.id, { username: user.username, role: 'staff' });
     return user;
   });
   throttle.reset();
