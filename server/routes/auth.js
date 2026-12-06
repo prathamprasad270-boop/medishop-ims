@@ -26,12 +26,40 @@ r.post('/login', ah(async (req, res) => {
     await audit(db.query, { ip: req.ip, user: { name: email } }, 'login_failed', 'auth', null);
     throw new HttpError(401, 'Incorrect email or password');
   }
-  if (!user.is_active) throw new HttpError(403, 'This account has been deactivated. Contact the administrator.');
+  if (!user.is_active) throw new HttpError(403, 'This account is awaiting administrator approval or has been deactivated. Contact the administrator.');
   throttle.reset();
   await db.query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
   issueSession(res, user);
   await audit(db.query, { ip: req.ip, user }, 'login', 'auth', user.id);
   res.json({ ok: true });
+}));
+
+r.post('/register', ah(async (req, res) => {
+  const data = parse(z.object({
+    name: z.string().trim().min(1, 'Required').max(100),
+    email: z.string().trim().email('Invalid email').max(150),
+    password: passwordRule,
+  }), req.body);
+  const throttle = loginThrottle(`register|${req.ip}`);
+  if (throttle.blocked) throw new HttpError(429, 'Too many registration attempts. Try again in 15 minutes.');
+  await db.tx(async (q) => {
+    const duplicate = (await q('SELECT 1 FROM users WHERE lower(email) = lower($1)', [data.email])).rows[0];
+    if (duplicate) {
+      throttle.fail();
+      throw new HttpError(409, 'An account with this email already exists');
+    }
+    const hash = await bcrypt.hash(data.password, 11);
+    const user = (await q(
+      `INSERT INTO users (name, email, password_hash, role, is_active, registration_pending)
+       VALUES ($1, $2, $3, 'staff', FALSE, TRUE)
+       RETURNING id, email`,
+      [data.name, data.email, hash]
+    )).rows[0];
+    await audit(q, req, 'register', 'user', user.id, { email: user.email, role: 'staff' });
+    return user;
+  });
+  throttle.reset();
+  res.status(201).json({ ok: true, message: 'Registration submitted. An administrator must approve your account before you can sign in.' });
 }));
 
 r.post('/logout', ah(async (req, res) => {

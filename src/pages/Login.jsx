@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ShieldCheck, CalendarClock, Boxes, ReceiptIndianRupee, LogIn, FlaskConical } from 'lucide-react';
+import { ShieldCheck, CalendarClock, Boxes, ReceiptIndianRupee, LogIn, FlaskConical, UserPlus } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/app-state.jsx';
-import { Button, Field, Input, Alert, useForm } from '../components/ui.jsx';
+import { Button, Field, Input, PasswordInput, Alert, useForm } from '../components/ui.jsx';
 
 const DEMO = [
   ['Admin', 'admin@demo.pharmacy', 'Admin@123'],
@@ -13,7 +13,10 @@ const DEMO = [
 export default function Login() {
   const { refresh } = useAuth();
   const [mode, setMode] = useState(null);
+  const [screen, setScreen] = useState('login');
+  const [notice, setNotice] = useState('');
   const f = useForm({ email: '', password: '' });
+  const registration = useForm({ name: '', email: '', password: '', confirm: '' });
   useEffect(() => { api('/health').then((h) => setMode(h.mode)).catch(() => {}); }, []);
 
   const submit = (e) => {
@@ -21,6 +24,25 @@ export default function Login() {
     f.submit(async (v) => {
       await api('/auth/login', { method: 'POST', body: v });
       await refresh();
+    }).catch(() => {});
+  };
+
+  const register = (e) => {
+    e?.preventDefault();
+    registration.submit(async (v) => {
+      if (v.password !== v.confirm) {
+        const error = new Error('Passwords do not match');
+        error.details = { fields: { confirm: 'Passwords do not match' } };
+        throw error;
+      }
+      const result = await api('/auth/register', {
+        method: 'POST',
+        body: { name: v.name, email: v.email, password: v.password },
+      });
+      f.setValues({ email: v.email, password: '' });
+      registration.setValues({ name: '', email: '', password: '', confirm: '' });
+      setNotice(result.message);
+      setScreen('login');
     }).catch(() => {});
   };
 
@@ -52,15 +74,44 @@ export default function Login() {
           <div className="mb-8 lg:hidden">
             <span className="text-lg font-bold text-brand-800">MediShop IMS</span>
           </div>
-          <h2 className="text-2xl font-bold tracking-tight text-slate-900">Sign in</h2>
-          <p className="mt-1 text-sm text-slate-500">Use the account your pharmacy administrator created for you.</p>
-          <form className="mt-6 space-y-4" onSubmit={submit}>
-            {f.errors._form && <Alert tone="red">{f.errors._form}</Alert>}
-            <Field label="Email" error={f.errors.email}><Input type="email" autoComplete="username" autoFocus {...f.bind('email')} /></Field>
-            <Field label="Password" error={f.errors.password}><Input type="password" autoComplete="current-password" {...f.bind('password')} /></Field>
-            <Button type="submit" size="lg" icon={LogIn} className="w-full" loading={f.submitting}>Sign in</Button>
-          </form>
-          {mode === 'demo' && (
+          {screen === 'login' && <>
+            <h2 className="text-2xl font-bold tracking-tight text-slate-900">Sign in</h2>
+            <p className="mt-1 text-sm text-slate-500">Use your account or register for administrator approval.</p>
+            <form className="mt-6 space-y-4" onSubmit={submit}>
+              {notice && <Alert tone="green">{notice}</Alert>}
+              {f.errors._form && <Alert tone="red">{f.errors._form}</Alert>}
+              <Field label="Email" error={f.errors.email}><Input type="email" autoComplete="username" autoFocus {...f.bind('email')} /></Field>
+              <Field label="Password" error={f.errors.password}><PasswordInput autoComplete="current-password" {...f.bind('password')} /></Field>
+              <div className="flex items-center justify-between text-sm">
+                <button type="button" className="font-medium text-brand-700 hover:text-brand-900" onClick={() => { setNotice(''); setScreen('forgot'); }}>Forgot password?</button>
+                <button type="button" className="font-medium text-brand-700 hover:text-brand-900" onClick={() => { setNotice(''); setScreen('register'); }}>Create account</button>
+              </div>
+              <Button type="submit" size="lg" icon={LogIn} className="w-full" loading={f.submitting}>Sign in</Button>
+            </form>
+          </>}
+          {screen === 'register' && <>
+            <h2 className="text-2xl font-bold tracking-tight text-slate-900">Create an account</h2>
+            <p className="mt-1 text-sm text-slate-500">New accounts are Staff accounts and require administrator approval.</p>
+            <form className="mt-6 space-y-4" onSubmit={register}>
+              {registration.errors._form && <Alert tone="red">{registration.errors._form}</Alert>}
+              <Field label="Full name" required error={registration.errors.name}><Input autoComplete="name" autoFocus {...registration.bind('name')} /></Field>
+              <Field label="Email" required error={registration.errors.email}><Input type="email" autoComplete="email" {...registration.bind('email')} /></Field>
+              <Field label="Password" required error={registration.errors.password} hint="At least 8 characters, with a letter and a number.">
+                <PasswordInput autoComplete="new-password" {...registration.bind('password')} />
+              </Field>
+              <Field label="Confirm password" required error={registration.errors.confirm}>
+                <PasswordInput autoComplete="new-password" {...registration.bind('confirm')} />
+              </Field>
+              <Button type="submit" size="lg" icon={UserPlus} className="w-full" loading={registration.submitting}>Request account</Button>
+              <p className="text-center text-sm text-slate-500">Already registered? <button type="button" className="font-medium text-brand-700 hover:text-brand-900" onClick={() => setScreen('login')}>Sign in</button></p>
+            </form>
+          </>}
+          {screen === 'forgot' && <>
+            <h2 className="text-2xl font-bold tracking-tight text-slate-900">Forgot password?</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-600">Password resets are handled by your pharmacy administrator. Contact them to request a temporary password. An admin can reset it from <span className="font-semibold">User Management → Reset password</span>; you’ll be asked to change it after signing in.</p>
+            <Button variant="secondary" className="mt-6 w-full" onClick={() => setScreen('login')}>Back to sign in</Button>
+          </>}
+          {screen === 'login' && mode === 'demo' && (
             <div className="mt-8 rounded-xl border border-amber-200 bg-amber-50 p-4">
               <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-900"><FlaskConical className="size-3.5" />Demo mode — sample accounts</p>
               <div className="mt-2 grid gap-1.5">

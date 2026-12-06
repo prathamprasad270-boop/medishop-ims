@@ -23,7 +23,7 @@ export const backup = Router();
 users.use(requirePerm('users.manage'));
 
 users.get('/', ah(async (req, res) => {
-  res.json(await db.many('SELECT id, name, email, role, is_active, must_change_password, last_login_at, created_at FROM users ORDER BY role, name'));
+  res.json(await db.many('SELECT id, name, email, role, is_active, registration_pending, must_change_password, last_login_at, created_at FROM users ORDER BY role, name'));
 }));
 
 const userSchema = z.object({
@@ -63,7 +63,9 @@ users.put('/:id', ah(async (req, res) => {
     const dup = (await q('SELECT 1 FROM users WHERE lower(email) = lower($1) AND id <> $2', [data.email, id])).rows[0];
     if (dup) throw conflict('A user with this email already exists');
     const u = (await q(
-      `UPDATE users SET name=$2, email=$3, role=$4, is_active=$5, updated_at=now() WHERE id=$1 RETURNING id, name, email, role, is_active`,
+      `UPDATE users SET name=$2, email=$3, role=$4, is_active=$5,
+       registration_pending=CASE WHEN $5 THEN FALSE ELSE registration_pending END,
+       updated_at=now() WHERE id=$1 RETURNING id, name, email, role, is_active, registration_pending`,
       [id, data.name, data.email, data.role, data.is_active])).rows[0];
     await audit(q, req, 'update', 'user', id, { from: { role: before.role, active: before.is_active }, to: { role: u.role, active: u.is_active } });
     return u;

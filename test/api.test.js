@@ -64,6 +64,32 @@ test('authentication and CSRF header', async () => {
   assert.equal((await call('anon', 'GET', '/api/medicines')).status, 401);
 });
 
+test('public registration creates Staff accounts that require admin approval', async () => {
+  const signup = await call('new-user', 'POST', '/api/auth/register', {
+    name: 'Pending Staff',
+    email: 'pending@demo.pharmacy',
+    password: 'Welcome123',
+    role: 'admin',
+  });
+  assert.equal(signup.status, 201, JSON.stringify(signup.data));
+  assert.match(signup.data.message, /administrator must approve/i);
+  const pending = (await call('admin', 'GET', '/api/users')).data.find((u) => u.email === 'pending@demo.pharmacy');
+  assert.equal(pending.role, 'staff', 'public registration cannot select a privileged role');
+  assert.equal(pending.is_active, false);
+  assert.equal(pending.registration_pending, true);
+  assert.equal((await login('new-user', 'pending@demo.pharmacy', 'Welcome123')).status, 403);
+
+  const approved = await call('admin', 'PUT', `/api/users/${pending.id}`, {
+    name: pending.name, email: pending.email, role: pending.role, is_active: true,
+  });
+  assert.equal(approved.status, 200);
+  assert.equal(approved.data.registration_pending, false);
+  assert.equal((await login('new-user', 'pending@demo.pharmacy', 'Welcome123')).status, 200);
+  assert.equal((await call('other-user', 'POST', '/api/auth/register', {
+    name: 'Duplicate', email: 'pending@demo.pharmacy', password: 'Welcome123',
+  })).status, 409);
+});
+
 test('role-based access control', async () => {
   assert.equal((await call('staff', 'GET', '/api/medicines')).status, 200);
   assert.equal((await call('staff', 'POST', '/api/sales/quote', { items: [{ medicine_id: 1, quantity: 1 }] })).status, 403);

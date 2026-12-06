@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Info, Loader2, Search, X, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, Info, Loader2, Search, X, XCircle } from 'lucide-react';
 
 export const cx = (...c) => c.filter(Boolean).join(' ');
 
@@ -162,6 +162,20 @@ export function Field({ label, error, hint, required, className, children }) {
   );
 }
 export const Input = ({ invalid, className, ...p }) => <input {...p} className={cx('input', invalid && 'input-invalid', className)} />;
+export function PasswordInput({ className, ...props }) {
+  const [visible, setVisible] = useState(false);
+  const Icon = visible ? EyeOff : Eye;
+  return (
+    <div className="relative">
+      <Input {...props} type={visible ? 'text' : 'password'} className={cx('pr-10', className)} />
+      <button type="button" aria-label={visible ? 'Hide password' : 'Show password'} aria-pressed={visible}
+        onClick={() => setVisible((v) => !v)}
+        className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-slate-400 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-brand-500">
+        <Icon className="size-4" />
+      </button>
+    </div>
+  );
+}
 export const Select = ({ invalid, className, children, ...p }) => <select {...p} className={cx('input pr-8', invalid && 'input-invalid', className)}>{children}</select>;
 export const Textarea = ({ className, ...p }) => <textarea rows={3} {...p} className={cx('input', className)} />;
 export function Checkbox({ label, checked, onChange, disabled, description }) {

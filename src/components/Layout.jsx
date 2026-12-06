@@ -7,7 +7,7 @@ import {
 import { useAuth, useFetch, useDebounced, useLive } from '../lib/app-state.jsx';
 import { api } from '../lib/api.js';
 import { relTime, ROLE_LABELS } from '../lib/format.js';
-import { cx, Modal, Button, Field, Input, useForm, useToast, Alert } from './ui.jsx';
+import { cx, Modal, Button, Field, PasswordInput, useForm, useToast, Alert } from './ui.jsx';
 
 export const NAV = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, perms: null, end: true },
@@ -197,9 +197,9 @@ export function ChangePasswordModal({ open, onClose, forced }) {
       footer={<>{!forced && <Button variant="secondary" onClick={onClose}>Cancel</Button>}<Button onClick={save} loading={f.submitting}>Save password</Button></>}>
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
         {f.errors._form && <Alert tone="red">{f.errors._form}</Alert>}
-        <Field label="Current password" error={f.errors.current_password}><Input type="password" autoComplete="current-password" {...f.bind('current_password')} /></Field>
-        <Field label="New password" error={f.errors.new_password} hint="At least 8 characters, with a letter and a number"><Input type="password" autoComplete="new-password" {...f.bind('new_password')} /></Field>
-        <Field label="Confirm new password" error={f.errors.confirm}><Input type="password" autoComplete="new-password" {...f.bind('confirm')} /></Field>
+        <Field label="Current password" error={f.errors.current_password}><PasswordInput autoComplete="current-password" {...f.bind('current_password')} /></Field>
+        <Field label="New password" error={f.errors.new_password} hint="At least 8 characters, with a letter and a number"><PasswordInput autoComplete="new-password" {...f.bind('new_password')} /></Field>
+        <Field label="Confirm new password" error={f.errors.confirm}><PasswordInput autoComplete="new-password" {...f.bind('confirm')} /></Field>
         <button type="submit" className="hidden" />
       </form>
     </Modal>

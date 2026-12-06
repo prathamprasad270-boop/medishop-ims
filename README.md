@@ -86,7 +86,7 @@ The schema is created automatically on first start (`server/db/schema.sql`). Use
 | **Purchases** | Supplier invoices with batch, expiry, quantity, free quantity, cost, MRP and GST. Purchases stay **pending** until verified, and only verification adds stock. Duplicate supplier invoices are blocked, and so are batch/expiry mismatches. |
 | **Suppliers** | All requested fields (GSTIN is validated), drug licence, products supplied, purchase history and statistics. |
 | **Reports** | Daily, weekly and monthly sales; sales register; sales & profit; GST summary by rate; Schedule H/H1/X register; stock; low stock; expiry; write-offs; movement ledger; purchases; suppliers. Date-range presets, including the financial year. **PDF and Excel export.** |
-| **Users & roles** | Admin / Pharmacist / Staff. The permission matrix can be edited in Settings. Temporary passwords must be changed at first login. The last admin can't be removed. |
+| **Users & roles** | Admin / Pharmacist / Staff. New public signups receive the Staff role and remain pending until an admin activates them in User Management. The permission matrix can be edited in Settings. Temporary passwords must be changed at first login. The last admin can't be removed. |
 | **Notifications** | Low stock, out of stock, upcoming expiry, expired batch, new or verified purchase, and large adjustments. Stock alerts **resolve themselves** when fixed. Bell menu plus a notification center. |
 | **Settings** | Shop info, GST details, invoice customisation, tax configuration, billing rules, stock & expiry thresholds, user permissions, backup/restore, audit log. |
 
@@ -104,6 +104,7 @@ The schema is created automatically on first start (`server/db/schema.sql`). Use
 ### Security
 
 - Passwords are hashed with bcrypt. Sessions use an httpOnly, SameSite=strict cookie (JWT). Users are re-checked on every request, so deactivating someone takes effect immediately.
+- Forgot-password requests are handled by the pharmacy administrator, who can issue a temporary password from User Management; users must change it at next login.
 - Failed logins are throttled (5 per 15 minutes). State-changing requests must carry the app's request header (CSRF defence). Security headers (CSP etc.) are set with helmet.
 - Every input is validated with zod. SQL is fully parameterised. Errors never expose stack traces.
 

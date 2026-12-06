@@ -3,7 +3,7 @@ import { Users as UsersIcon, Plus, KeyRound, Pencil, ShieldCheck } from 'lucide-
 import { api } from '../lib/api.js';
 import { useAuth, useFetch } from '../lib/app-state.jsx';
 import { dateTime, relTime, ROLE_LABELS } from '../lib/format.js';
-import { PageHeader, Card, Button, Table, Badge, Loading, ErrorState, Modal, Field, Input, Select, Alert, useForm, useToast, Checkbox, IconButton } from '../components/ui.jsx';
+import { PageHeader, Card, Button, Table, Badge, Loading, ErrorState, Modal, Field, Input, PasswordInput, Select, Alert, useForm, useToast, Checkbox, IconButton } from '../components/ui.jsx';
 
 const ROLE_INFO = {
   admin: 'Complete access: users, permissions, inventory, financial reports, suppliers and purchases.',
@@ -34,8 +34,8 @@ function UserForm({ open, onClose, user, onSaved }) {
         <Field label="Role" error={f.errors.role} hint={ROLE_INFO[f.values.role]}>
           <Select {...f.bind('role')}><option value="admin">Admin</option><option value="pharmacist">Pharmacist</option><option value="staff">Staff</option></Select>
         </Field>
-        {!user && <Field label="Temporary password" required error={f.errors.password} hint="8+ characters with a letter and a number. The user changes it at first login."><Input type="text" autoComplete="off" {...f.bind('password')} /></Field>}
-        {user && <Checkbox label="Account active" description="Inactive users cannot sign in" checked={f.values.is_active} onChange={(v) => f.set('is_active', v)} />}
+        {!user && <Field label="Temporary password" required error={f.errors.password} hint="8+ characters with a letter and a number. The user changes it at first login."><PasswordInput autoComplete="new-password" {...f.bind('password')} /></Field>}
+        {user && <Checkbox label="Account active" description={user.registration_pending ? 'Activate this account to approve the pending signup' : 'Inactive users cannot sign in'} checked={f.values.is_active} onChange={(v) => f.set('is_active', v)} />}
         <button type="submit" className="hidden" />
       </form>
     </Modal>
@@ -51,7 +51,7 @@ function ResetPassword({ user, onClose }) {
     <Modal open={!!user} onClose={onClose} title={`Reset password for ${user?.name}`} size="sm"
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={save} loading={f.submitting}>Reset password</Button></>}>
       {f.errors._form && <Alert tone="red" className="mb-3">{f.errors._form}</Alert>}
-      <Field label="New temporary password" error={f.errors.password} hint="They will be asked to change it at next login."><Input autoComplete="off" {...f.bind('password')} /></Field>
+      <Field label="New temporary password" error={f.errors.password} hint="They will be asked to change it at next login."><PasswordInput autoComplete="new-password" {...f.bind('password')} /></Field>
     </Modal>
   );
 }
@@ -76,7 +76,7 @@ export default function UsersPage() {
           <Table rows={data} columns={[
             { key: 'n', label: 'Name', render: (u) => <div><p className="font-semibold">{u.name}{u.id === me.id && <span className="ml-1 text-xs text-slate-400">(you)</span>}</p><p className="text-xs text-slate-500">{u.email}</p></div> },
             { key: 'r', label: 'Role', render: (u) => <Badge tone={u.role === 'admin' ? 'violet' : u.role === 'pharmacist' ? 'blue' : 'slate'}>{ROLE_LABELS[u.role]}</Badge> },
-            { key: 's', label: 'Status', render: (u) => (u.is_active ? <Badge tone="green">Active</Badge> : <Badge tone="red">Disabled</Badge>) },
+            { key: 's', label: 'Status', render: (u) => (u.registration_pending ? <Badge tone="amber">Awaiting approval</Badge> : u.is_active ? <Badge tone="green">Active</Badge> : <Badge tone="red">Disabled</Badge>) },
             { key: 'p', label: 'Password', hideOn: 'md', render: (u) => (u.must_change_password ? <Badge tone="amber">Temporary</Badge> : <span className="text-xs text-slate-500">Set</span>) },
             { key: 'l', label: 'Last login', hideOn: 'sm', render: (u) => <span className="text-xs" title={u.last_login_at ? dateTime(u.last_login_at) : ''}>{u.last_login_at ? relTime(u.last_login_at) : 'Never'}</span> },
             { key: 'c', label: 'Created', hideOn: 'lg', render: (u) => <span className="text-xs">{dateTime(u.created_at)}</span> },
