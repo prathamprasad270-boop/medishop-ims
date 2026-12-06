@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard, Pill, Boxes, CalendarClock, ReceiptIndianRupee, Truck, Building2, BarChart3, Users, Settings, LogOut,
+  LayoutDashboard, Pill, Boxes, CalendarClock, ReceiptIndianRupee, Truck, Building2, BarChart3, Settings, LogOut,
   Menu, X, Bell, Search, ChevronDown, KeyRound, FlaskConical, Package, CheckCheck, AlertTriangle, XCircle, Info, Wifi, WifiOff,
 } from 'lucide-react';
 import { useAuth, useFetch, useDebounced, useLive } from '../lib/app-state.jsx';
 import { api } from '../lib/api.js';
-import { relTime, ROLE_LABELS } from '../lib/format.js';
+import { relTime } from '../lib/format.js';
 import { cx, Modal, Button, Field, PasswordInput, useForm, useToast, Alert } from './ui.jsx';
 
 export const NAV = [
@@ -18,7 +18,6 @@ export const NAV = [
   { to: '/purchases', label: 'Purchase Management', icon: Truck, perms: ['purchases.view'] },
   { to: '/suppliers', label: 'Suppliers', icon: Building2, perms: ['suppliers.view'] },
   { to: '/reports', label: 'Reports & Analytics', icon: BarChart3, perms: ['reports.view', 'reports.financial'] },
-  { to: '/users', label: 'User Management', icon: Users, perms: ['users.manage'] },
   { to: '/settings', label: 'Settings', icon: Settings, perms: ['settings.manage', 'audit.view', 'backup.manage'] },
 ];
 
@@ -221,7 +220,7 @@ function UserMenu() {
     <div ref={ref} className="relative">
       <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-2 rounded-xl py-1 pl-1 pr-2 hover:bg-slate-100">
         <span className="flex size-8 items-center justify-center rounded-lg bg-mint-100 text-xs font-bold text-mint-700">{initials}</span>
-        <span className="hidden text-left md:block"><span className="block text-sm font-semibold leading-tight text-slate-800">{user.name}</span><span className="block text-[11px] text-slate-500">{ROLE_LABELS[user.role]}</span></span>
+        <span className="hidden text-left md:block"><span className="block text-sm font-semibold leading-tight text-slate-800">{user.name}</span><span className="block text-[11px] text-slate-500">@{user.username}</span></span>
         <ChevronDown className="hidden size-4 text-slate-400 md:block" />
       </button>
       {open && (

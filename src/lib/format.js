@@ -47,4 +47,3 @@ export const MOVEMENT_LABELS = {
   adjustment_in: 'Adjustment (+)', adjustment_out: 'Adjustment (−)', expired: 'Expired write-off', damaged: 'Damaged write-off',
 };
 export const PAYMENT_LABELS = { cash: 'Cash', upi: 'UPI', card: 'Card' };
-export const ROLE_LABELS = { admin: 'Admin', pharmacist: 'Pharmacist', staff: 'Staff' };

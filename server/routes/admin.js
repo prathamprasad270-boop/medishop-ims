@@ -3,90 +3,18 @@ import { Router } from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
 import multer from 'multer';
-import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { db } from '../db/index.js';
 import { config } from '../config.js';
-import { ah, parse, zs, audit, notFound, conflict, badRequest, paging, broadcast } from '../lib/core.js';
+import { ah, parse, zs, audit, badRequest, paging, broadcast } from '../lib/core.js';
 import { requirePerm } from '../middleware/auth.js';
-import { passwordRule, usernameRule } from './auth.js';
 import { getSettings, saveSetting, PERMISSIONS, DEFAULT_SETTINGS } from '../lib/settings.js';
 import { createBackup, restoreBackup, writeBackupFile, listBackupFiles } from '../lib/backup.js';
 import { syncAlerts } from '../lib/stock.js';
 
-export const users = Router();
 export const settings = Router();
 export const auditLog = Router();
 export const backup = Router();
-
-// ---------------- Users ----------------
-users.use(requirePerm('users.manage'));
-
-users.get('/', ah(async (req, res) => {
-  res.json(await db.many('SELECT id, name, username, role, is_active, registration_pending, must_change_password, last_login_at, created_at FROM users ORDER BY role, name'));
-}));
-
-const userSchema = z.object({
-  name: zs.reqText(100),
-  username: usernameRule,
-  role: z.enum(['admin', 'pharmacist', 'staff']),
-});
-
-users.post('/', ah(async (req, res) => {
-  const data = parse(userSchema.extend({ password: passwordRule }), req.body);
-  const row = await db.tx(async (q) => {
-    const dup = (await q('SELECT 1 FROM users WHERE lower(username) = lower($1)', [data.username])).rows[0];
-    if (dup) throw conflict('That username is already taken');
-    const hash = await bcrypt.hash(data.password, 11);
-    const u = (await q(
-      `INSERT INTO users (name, username, password_hash, role, must_change_password) VALUES ($1,$2,$3,$4,TRUE)
-       RETURNING id, name, username, role, is_active`, [data.name, data.username, hash, data.role])).rows[0];
-    await audit(q, req, 'create', 'user', u.id, { username: u.username, role: u.role });
-    return u;
-  });
-  res.status(201).json(row);
-}));
-
-async function ensureAnotherAdmin(q, userId) {
-  const n = (await q(`SELECT COUNT(*)::int AS n FROM users WHERE role = 'admin' AND is_active AND id <> $1`, [userId])).rows[0].n;
-  if (n === 0) throw conflict('There must always be at least one active admin');
-}
-
-users.put('/:id', ah(async (req, res) => {
-  const id = Number(req.params.id);
-  const data = parse(userSchema.extend({ is_active: z.boolean() }), req.body);
-  const row = await db.tx(async (q) => {
-    const before = (await q('SELECT * FROM users WHERE id = $1', [id])).rows[0];
-    if (!before) throw notFound('User');
-    if (before.role === 'admin' && (data.role !== 'admin' || !data.is_active)) await ensureAnotherAdmin(q, id);
-    if (id === req.user.id && !data.is_active) throw badRequest('You cannot deactivate your own account');
-    const dup = (await q('SELECT 1 FROM users WHERE lower(username) = lower($1) AND id <> $2', [data.username, id])).rows[0];
-    if (dup) throw conflict('That username is already taken');
-    const u = (await q(
-      `UPDATE users SET name=$2, username=$3, role=$4, is_active=$5,
-       registration_pending=CASE WHEN $5 THEN FALSE ELSE registration_pending END,
-       updated_at=now() WHERE id=$1 RETURNING id, name, username, role, is_active, registration_pending`,
-      [id, data.name, data.username, data.role, data.is_active])).rows[0];
-    await audit(q, req, 'update', 'user', id, {
-      from: { username: before.username, role: before.role, active: before.is_active },
-      to: { username: u.username, role: u.role, active: u.is_active },
-    });
-    return u;
-  });
-  res.json(row);
-}));
-
-users.post('/:id/reset-password', ah(async (req, res) => {
-  const id = Number(req.params.id);
-  const { password } = parse(z.object({ password: passwordRule }), req.body);
-  await db.tx(async (q) => {
-    const hash = await bcrypt.hash(password, 11);
-    const u = (await q('UPDATE users SET password_hash=$2, must_change_password=TRUE, updated_at=now() WHERE id=$1 RETURNING username', [id, hash])).rows[0];
-    if (!u) throw notFound('User');
-    await audit(q, req, 'reset_password', 'user', id, { username: u.username });
-  });
-  res.json({ ok: true });
-}));
 
 // ---------------- Settings ----------------
 settings.get('/', requirePerm('settings.manage'), ah(async (req, res) => {

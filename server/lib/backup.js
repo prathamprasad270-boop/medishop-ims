@@ -8,9 +8,38 @@ import { badRequest } from './core.js';
 
 // Parent tables first (restore order).
 export const TABLES = [
-  'users', 'settings', 'counters', 'suppliers', 'medicines', 'batches', 'purchases', 'purchase_items',
+  'settings', 'counters', 'suppliers', 'medicines', 'batches', 'purchases', 'purchase_items',
   'sales', 'sale_items', 'stock_movements', 'notifications', 'audit_logs',
 ];
+
+const USER_REFERENCE_FIELDS = {
+  settings: ['updated_by'],
+  medicines: ['created_by'],
+  purchases: ['created_by', 'verified_by'],
+  sales: ['user_id'],
+  stock_movements: ['user_id'],
+  audit_logs: ['user_id'],
+};
+
+export function removeUserDataFromBackups() {
+  for (const { name } of listBackupFiles()) {
+    const file = path.join(config.backupDir, name);
+    let payload;
+    try {
+      payload = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (error) {
+      throw new Error(`Could not sanitize backup ${name}: ${error.message}`);
+    }
+    if (!payload.tables || typeof payload.tables !== 'object') continue;
+    delete payload.tables.users;
+    for (const [table, fields] of Object.entries(USER_REFERENCE_FIELDS)) {
+      for (const row of payload.tables[table] || []) {
+        for (const field of fields) if (field in row) row[field] = null;
+      }
+    }
+    fs.writeFileSync(file, JSON.stringify(payload));
+  }
+}
 
 export async function createBackup() {
   const tables = {};
@@ -28,23 +57,10 @@ export async function restoreBackup(payload) {
   if (!payload || payload.app !== 'medishop-ims' || payload.format !== 1 || typeof payload.tables !== 'object') {
     throw badRequest('This file is not a MediShop IMS backup');
   }
-  if (!Array.isArray(payload.tables.users) || !payload.tables.users.some((u) => u.role === 'admin' && u.is_active)) {
-    throw badRequest('Backup has no active admin user; refusing to restore');
-  }
-  const usernames = new Set(payload.tables.users.map((user) => String(user.username || '').toLowerCase()).filter(Boolean));
-  for (const user of payload.tables.users) {
-    if (user.username) continue;
-    const prefix = String(user.email || '').split('@')[0].toLowerCase();
-    const cleaned = prefix.replace(/[^a-z0-9._-]/g, '-').replace(/^[^a-z0-9]+/, '').slice(0, 32);
-    const base = /^[a-z0-9]/.test(cleaned) && cleaned.length >= 3 ? cleaned : `user${user.id}`;
-    let username = base;
-    let suffix = 1;
-    while (usernames.has(username.toLowerCase())) {
-      const ending = `-${suffix++}`;
-      username = `${base.slice(0, 32 - ending.length)}${ending}`;
+  for (const [table, fields] of Object.entries(USER_REFERENCE_FIELDS)) {
+    for (const row of payload.tables[table] || []) {
+      for (const field of fields) if (field in row) row[field] = null;
     }
-    usernames.add(username.toLowerCase());
-    user.username = username;
   }
   const meta = {};
   for (const t of TABLES) {

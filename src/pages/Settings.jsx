@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Settings as SettingsIcon, Store, ReceiptText, ShieldCheck, CalendarClock, Lock, DatabaseBackup, ScrollText, Save, RotateCcw, Download, Upload, Plus, X, HardDriveDownload } from 'lucide-react';
+import { Settings as SettingsIcon, Store, ReceiptText, ShieldCheck, CalendarClock, DatabaseBackup, ScrollText, Save, RotateCcw, Download, Upload, Plus, X, HardDriveDownload } from 'lucide-react';
 import { api, download } from '../lib/api.js';
 import { useAuth, useFetch, useDebounced } from '../lib/app-state.jsx';
 import { dateTime, relTime } from '../lib/format.js';
@@ -152,34 +152,6 @@ function AlertsTab({ settings, reload }) {
   );
 }
 
-function PermissionsTab({ settings, catalog, reload }) {
-  const [v, setV] = useState(settings.permissions);
-  useEffect(() => setV(settings.permissions), [settings]);
-  const toggle = (role, p, on) => setV((s) => ({ ...s, [role]: on ? [...new Set([...s[role], p])] : s[role].filter((x) => x !== p) }));
-  return (
-    <Section title="Role permissions" subtitle="Admins always have every permission. Changes apply immediately to signed-in users." icon={Lock} section="permissions" value={v} onSaved={reload}>
-      {() => (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead><tr className="border-b border-slate-200"><th className="th">Permission</th><th className="th text-center">Admin</th><th className="th text-center">Pharmacist</th><th className="th text-center">Staff</th></tr></thead>
-            <tbody className="divide-y divide-slate-100">
-              {Object.entries(catalog).map(([p, label]) => (
-                <tr key={p}>
-                  <td className="td"><p className="font-medium text-slate-700">{label}</p><p className="font-mono text-[11px] text-slate-400">{p}</p></td>
-                  <td className="td text-center"><input type="checkbox" checked disabled className="size-4 accent-brand-700" aria-label={`Admin: ${label}`} /></td>
-                  {['pharmacist', 'staff'].map((r) => (
-                    <td key={r} className="td text-center"><input type="checkbox" className="size-4 accent-brand-700" checked={v[r].includes(p)} onChange={(e) => toggle(r, p, e.target.checked)} aria-label={`${r}: ${label}`} /></td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Section>
-  );
-}
-
 function BackupTab({ settings, reload, canSettings }) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -189,7 +161,7 @@ function BackupTab({ settings, reload, canSettings }) {
   const [busy, setBusy] = useState(false);
   const runNow = async () => { setBusy(true); try { const r = await api('/backup/run', { method: 'POST' }); toast.success(`Backup saved: ${r.file}`); reloadFiles(); } catch (e) { toast.error(e.message); } finally { setBusy(false); } };
   const restore = async () => {
-    const typed = await confirm({ title: 'Restore from backup?', message: 'ALL current data (medicines, stock, sales, users, settings) will be replaced with the backup. A safety copy of the current data is saved first. Type RESTORE to continue.', input: 'Type RESTORE', inputRequired: true, confirmLabel: 'Restore', danger: true });
+    const typed = await confirm({ title: 'Restore from backup?', message: 'Current pharmacy data (medicines, stock, sales and settings) will be replaced with the backup. Your owner account and password will remain unchanged. A safety copy is saved first. Type RESTORE to continue.', input: 'Type RESTORE', inputRequired: true, confirmLabel: 'Restore', danger: true });
     if (typed !== 'RESTORE') { if (typed) toast.error('Restore cancelled — you must type RESTORE'); return; }
     const fd = new FormData(); fd.append('file', file); fd.append('confirm', 'RESTORE');
     setBusy(true);
@@ -199,7 +171,7 @@ function BackupTab({ settings, reload, canSettings }) {
   return (
     <div className="space-y-5">
       <Card>
-        <CardHeader title="Backup now" subtitle="A backup contains every table, including user accounts (password hashes). Store it securely." icon={DatabaseBackup} />
+        <CardHeader title="Backup now" subtitle="Backups contain pharmacy records and settings, but never login credentials." icon={DatabaseBackup} />
         <div className="flex flex-wrap items-center gap-2 p-5">
           <Button icon={Download} onClick={() => download('/backup/download').catch((e) => toast.error(e.message))}>Download full backup</Button>
           <Button variant="secondary" icon={HardDriveDownload} onClick={runNow} loading={busy}>Save backup on server</Button>
@@ -283,7 +255,6 @@ export default function SettingsPage() {
     canSettings && { key: 'invoice', label: 'Invoice & GST', icon: ReceiptText },
     canSettings && { key: 'sales', label: 'Billing rules', icon: ShieldCheck },
     canSettings && { key: 'alerts', label: 'Alerts & expiry', icon: CalendarClock },
-    canSettings && can('users.manage') && { key: 'permissions', label: 'User permissions', icon: Lock },
     can('backup.manage') && { key: 'backup', label: 'Backup & restore', icon: DatabaseBackup },
     can('audit.view') && { key: 'audit', label: 'Audit log', icon: ScrollText },
   ].filter(Boolean);
@@ -291,7 +262,7 @@ export default function SettingsPage() {
   const needsSettings = !['audit'].includes(tab) && canSettings;
   return (
     <div className="space-y-5">
-      <PageHeader title="Settings" subtitle="Shop details, tax, alerts, permissions and data protection" icon={SettingsIcon} />
+      <PageHeader title="Settings" subtitle="Shop details, tax, alerts and data protection" icon={SettingsIcon} />
       <Tabs value={tab} onChange={(k) => setParams({ tab: k })} tabs={tabs} className={cx('w-full sm:w-fit')} />
       {needsSettings && error && <ErrorState error={error} onRetry={reload} />}
       {needsSettings && loading && !data ? <Loading /> : (
@@ -300,7 +271,6 @@ export default function SettingsPage() {
           {tab === 'invoice' && data && <InvoiceTaxTab settings={data.settings} reload={reload} />}
           {tab === 'sales' && data && <SalesRulesTab settings={data.settings} reload={reload} />}
           {tab === 'alerts' && data && <AlertsTab settings={data.settings} reload={reload} />}
-          {tab === 'permissions' && data && <PermissionsTab settings={data.settings} catalog={data.permissions} reload={reload} />}
           {tab === 'backup' && <BackupTab settings={data?.settings || { backup: {} }} reload={reload} canSettings={canSettings} />}
           {tab === 'audit' && <AuditTab />}
         </>

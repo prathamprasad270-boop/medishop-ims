@@ -1,6 +1,6 @@
 # MediShop IMS — Medical Shop Inventory Management System
 
-A full-stack pharmacy inventory system: batch-aware stock, expiry tracking, GST billing, purchases, suppliers, reports, role-based access, notifications, audit trail and backups.
+A full-stack pharmacy inventory system: batch-aware stock, expiry tracking, GST billing, purchases, suppliers, reports, owner account security, notifications, audit trail and backups.
 
 **Stack:** React 19 + Vite + Tailwind CSS 4 + Recharts · Node.js + Express · PostgreSQL (your own server or Supabase, or a PostgreSQL server that `npm install` downloads for you — nothing to install by hand).
 
@@ -20,13 +20,7 @@ Open **http://localhost:5173**. The first start creates the demo database (takes
 
 > Run the commands **inside the `medishop-ims` folder**, in a normal terminal (not "Run as administrator"). Keep the terminal open while using the app; press `Ctrl + C` to stop it.
 
-Demo logins (also shown on the sign-in page in demo mode):
-
-| Role | Username | Password |
-|---|---|---|
-| Admin | admin | Admin@123 |
-| Pharmacist | pharmacist | Pharma@123 |
-| Staff | staff | Staff@123 |
+On first visit, create the single owner account with a username and password. Demo credentials are not seeded.
 
 ### Production-style run (one process, one port)
 
@@ -42,12 +36,13 @@ npm start          # serves the app and API on http://localhost:4000
 Demo and real data are **never mixed**:
 
 - `DATA_MODE=demo` (default) uses its own database (`data/demo-pg`), filled with **fictional** medicines, suppliers and 90 days of sales. A yellow "DEMO DATA" banner shows on every page.
-- `DATA_MODE=live` uses a separate database (`data/pharmacy-pg`, its own port). It starts empty, with only an administrator account.
-- Accounts use usernames instead of email addresses. When upgrading an existing database, usernames are generated from each account's old email prefix (for example, `admin@shop.test` becomes `admin`); an administrator can edit them in **User Management**.
+- `DATA_MODE=live` uses a separate database (`data/pharmacy-pg`, its own port). On first visit, create the owner account.
+- The app supports one owner account with a username and password. Public signups close after that account is created.
+- The one-time account migration removes previous user accounts and their password hashes while preserving inventory, sales, settings, and audit history. App-managed JSON backups are sanitized to remove old account hashes.
 - Each database records which mode it belongs to. The server **refuses to start** if the mode doesn't match. This stops a live database from being opened in demo mode, and the other way round.
 - `npm run db:reset-demo` deletes and recreates the demo database only. It refuses to run in live mode.
 
-**To start using it for real:** copy `.env.example` to `.env`, then set `DATA_MODE=live`, `ADMIN_USERNAME=...` and `ADMIN_PASSWORD=...`. Run `npm start` and sign in. You'll be asked to change the password. Then go to **Settings → Pharmacy** and enter your shop name, GSTIN and drug licence number.
+**To start using it for real:** copy `.env.example` to `.env`, set `DATA_MODE=live`, and run `npm start`. Open the site and create your owner username and password. Then go to **Settings → Pharmacy** and enter your shop name, GSTIN and drug licence number.
 
 ## The built-in database
 
@@ -87,9 +82,9 @@ The schema is created automatically on first start (`server/db/schema.sql`). Use
 | **Purchases** | Supplier invoices with batch, expiry, quantity, free quantity, cost, MRP and GST. Purchases stay **pending** until verified, and only verification adds stock. Duplicate supplier invoices are blocked, and so are batch/expiry mismatches. |
 | **Suppliers** | All requested fields (GSTIN is validated), drug licence, products supplied, purchase history and statistics. |
 | **Reports** | Daily, weekly and monthly sales; sales register; sales & profit; GST summary by rate; Schedule H/H1/X register; stock; low stock; expiry; write-offs; movement ledger; purchases; suppliers. Date-range presets, including the financial year. **PDF and Excel export.** |
-| **Users & roles** | Admin / Pharmacist / Staff. Usernames contain only letters and numbers. New public signups receive the Staff role and remain pending until an admin activates them in User Management. The permission matrix can be edited in Settings. Temporary passwords must be changed at first login. The last admin can't be removed. |
+| **Owner account** | A one-time owner setup with a username and password. Further public signups are disabled. Usernames contain only letters and numbers. |
 | **Notifications** | Low stock, out of stock, upcoming expiry, expired batch, new or verified purchase, and large adjustments. Stock alerts **resolve themselves** when fixed. Bell menu plus a notification center. |
-| **Settings** | Shop info, GST details, invoice customisation, tax configuration, billing rules, stock & expiry thresholds, user permissions, backup/restore, audit log. |
+| **Settings** | Shop info, GST details, invoice customisation, tax configuration, billing rules, stock & expiry thresholds, backup/restore, audit log. |
 
 ### Business rules enforced on the server
 
@@ -105,7 +100,7 @@ The schema is created automatically on first start (`server/db/schema.sql`). Use
 ### Security
 
 - Passwords are hashed with bcrypt. Sessions use an httpOnly, SameSite=strict cookie (JWT). Users are re-checked on every request, so deactivating someone takes effect immediately.
-- Forgot-password requests are handled by the pharmacy administrator, who can issue a temporary password from User Management; users must change it at next login.
+- Password reset is not self-service. Contact the person who manages the hosting service if the owner account password is lost.
 - Failed logins are throttled (5 per 15 minutes). State-changing requests must carry the app's request header (CSRF defence). Security headers (CSP etc.) are set with helmet.
 - Every input is validated with zod. SQL is fully parameterised. Errors never expose stack traces.
 
@@ -116,7 +111,7 @@ The schema is created automatically on first start (`server/db/schema.sql`). Use
 - **Restore:** upload a backup file and type `RESTORE`. A safety copy of the current data is saved first.
 - With an external PostgreSQL server, also use `pg_dump` or your provider's point-in-time backups.
 
-Backup files contain user password hashes and business data, so keep them somewhere safe.
+Backup files contain pharmacy business data but not login credentials, so keep them somewhere safe.
 
 ---
 
@@ -126,7 +121,7 @@ Backup files contain user password hashes and business data, so keep them somewh
 npm test
 ```
 
-13 end-to-end API tests run against a temporary database. They cover login and CSRF, role permissions, validation, FEFO allocation, blocking of expired stock, negative-stock protection, prescription rules, discount limits, write-offs, purchase verification, sale cancellation, every report plus PDF/Excel export, notifications, search, settings, user safeguards and a backup → restore round trip.
+16 end-to-end API tests run against a temporary database. They cover account migration and setup, login and CSRF, access controls, validation, FEFO allocation, blocking of expired stock, negative-stock protection, prescription rules, discount limits, write-offs, purchase verification, sale cancellation, reports and exports, notifications, search, settings and backup/restore.
 
 To run them against a real PostgreSQL server, set `TEST_DATABASE_URL=postgres://...` (use an empty database).
 

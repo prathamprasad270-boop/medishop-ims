@@ -33,7 +33,7 @@ r.post('/login', ah(async (req, res) => {
     await audit(db.query, { ip: req.ip, user: { name: username } }, 'login_failed', 'auth', null);
     throw new HttpError(401, 'Incorrect username or password');
   }
-  if (!user.is_active) throw new HttpError(403, 'This account is awaiting administrator approval or has been deactivated. Contact the administrator.');
+  if (!user.is_active) throw new HttpError(403, 'This account is disabled. Contact the person who manages the application.');
   throttle.reset();
   await db.query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
   issueSession(res, user);
@@ -46,26 +46,27 @@ r.post('/register', ah(async (req, res) => {
     username: usernameRule,
     password: passwordRule,
   }), req.body);
-  const throttle = loginThrottle(`register|${req.ip}`);
-  if (throttle.blocked) throw new HttpError(429, 'Too many registration attempts. Try again in 15 minutes.');
-  await db.tx(async (q) => {
-    const duplicate = (await q('SELECT 1 FROM users WHERE lower(username) = lower($1)', [data.username])).rows[0];
-    if (duplicate) {
-      throttle.fail();
-      throw new HttpError(409, 'That username is already taken');
-    }
+  const throttle = loginThrottle(`setup|${req.ip}`);
+  if (throttle.blocked) throw new HttpError(429, 'Too many setup attempts. Try again in 15 minutes.');
+  const owner = await db.tx(async (q) => {
+    const setup = (await q(`SELECT value FROM app_meta WHERE key = 'owner_setup' FOR UPDATE`)).rows[0];
+    if (setup?.value !== 'open') throw new HttpError(409, 'The owner account has already been created.');
+    const count = (await q('SELECT COUNT(*)::int AS n FROM users')).rows[0].n;
+    if (count > 0) throw new HttpError(409, 'The owner account has already been created.');
     const hash = await bcrypt.hash(data.password, 11);
     const user = (await q(
-      `INSERT INTO users (name, username, password_hash, role, is_active, registration_pending)
-       VALUES ($1, $2, $3, 'staff', FALSE, TRUE)
-       RETURNING id, username`,
+      `INSERT INTO users (name, username, password_hash, role, is_active, registration_pending, must_change_password)
+       VALUES ($1, $2, $3, 'admin', TRUE, FALSE, FALSE)
+       RETURNING id, name, username, role`,
       [data.username, data.username, hash]
     )).rows[0];
-    await audit(q, req, 'register', 'user', user.id, { username: user.username, role: 'staff' });
+    await q(`UPDATE app_meta SET value = 'complete' WHERE key = 'owner_setup'`);
+    await audit(q, { ip: req.ip, user: { id: user.id, name: user.username } }, 'create_owner', 'auth', user.id);
     return user;
   });
   throttle.reset();
-  res.status(201).json({ ok: true, message: 'Registration submitted. An administrator must approve your account before you can sign in.' });
+  issueSession(res, owner);
+  res.status(201).json({ ok: true });
 }));
 
 r.post('/logout', ah(async (req, res) => {

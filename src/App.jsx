@@ -18,7 +18,6 @@ import PurchaseDetail from './pages/PurchaseDetail.jsx';
 import Suppliers from './pages/Suppliers.jsx';
 import SupplierDetail from './pages/SupplierDetail.jsx';
 import Reports from './pages/Reports.jsx';
-import UsersPage from './pages/Users.jsx';
 import SettingsPage from './pages/Settings.jsx';
 import Notifications from './pages/Notifications.jsx';
 
@@ -27,7 +26,7 @@ function Guard({ perms, children }) {
   if (perms && !can(...perms)) {
     return (
       <EmptyState icon={ShieldAlert} title="You don't have access to this page" action={<Button variant="secondary" onClick={() => history.back()}>Go back</Button>}>
-        Your role does not include this permission. Ask an administrator if you need it.
+        This account does not have permission to view this page.
       </EmptyState>
     );
   }
@@ -57,7 +56,6 @@ export default function App() {
         <Route path="suppliers" element={g(['suppliers.view'], <Suppliers />)} />
         <Route path="suppliers/:id" element={g(['suppliers.view'], <SupplierDetail />)} />
         <Route path="reports" element={g(['reports.view', 'reports.financial'], <Reports />)} />
-        <Route path="users" element={g(['users.manage'], <UsersPage />)} />
         <Route path="settings" element={g(['settings.manage', 'audit.view', 'backup.manage'], <SettingsPage />)} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="*" element={<Navigate to="/" replace />} />

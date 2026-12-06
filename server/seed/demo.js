@@ -1,17 +1,10 @@
 // DEMO DATA ONLY. Runs only when DATA_MODE=demo, into the separate demo database.
 // All names, brands, suppliers, GSTINs and people below are fictional.
-import bcrypt from 'bcryptjs';
 import { db } from '../db/index.js';
 import { saveSetting } from '../lib/settings.js';
 import { computeBill, moveStock } from '../lib/stock.js';
 import { nextCounter, financialYear, todayStr, round2 } from '../lib/core.js';
 import { config } from '../config.js';
-
-export const DEMO_USERS = [
-  { name: 'Asha Kulkarni', username: 'admin', password: 'Admin@123', role: 'admin' },
-  { name: 'Rohan Mehta', username: 'pharmacist', password: 'Pharma@123', role: 'pharmacist' },
-  { name: 'Neha Patil', username: 'staff', password: 'Staff@123', role: 'staff' },
-];
 
 // Deterministic pseudo-random generator so every demo database looks the same.
 let seed = 20261205;
@@ -87,11 +80,7 @@ export async function seedDemo() {
   console.log('[seed] Creating demo data (fictional sample records)...');
   const t0 = Date.now();
 
-  for (const u of DEMO_USERS) {
-    await db.query('INSERT INTO users (name, username, password_hash, role) VALUES ($1,$2,$3,$4)', [u.name, u.username, await bcrypt.hash(u.password, 10), u.role]);
-  }
-  const userIds = (await db.many('SELECT id, role FROM users ORDER BY id')).map((u) => u.id);
-  const [adminId, pharmId] = userIds;
+  const adminId = null, pharmId = null;
 
   await saveSetting(db.query, 'shop', {
     name: 'Sanjeevani Medical Store (DEMO)', address: '14, Shivaji Nagar Main Road', city: 'Pune', state: 'Maharashtra', state_code: '27',

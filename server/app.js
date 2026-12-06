@@ -6,6 +6,7 @@ import cookieParser from 'cookie-parser';
 import { ROOT, config } from './config.js';
 import { HttpError, sseHandler } from './lib/core.js';
 import { authenticate, requireAppHeader } from './middleware/auth.js';
+import { db } from './db/index.js';
 import authRoutes from './routes/auth.js';
 import medicineRoutes from './routes/medicines.js';
 import stockRoutes from './routes/stock.js';
@@ -13,7 +14,7 @@ import expiryRoutes from './routes/expiry.js';
 import salesRoutes from './routes/sales.js';
 import purchaseRoutes from './routes/purchases.js';
 import supplierRoutes from './routes/suppliers.js';
-import { users, settings, auditLog, backup } from './routes/admin.js';
+import { settings, auditLog, backup } from './routes/admin.js';
 import { dashboard, notifications, search, reports } from './routes/overview.js';
 
 export function createApp() {
@@ -36,7 +37,14 @@ export function createApp() {
 
   const api = express.Router();
   api.use(requireAppHeader);
-  api.get('/health', (req, res) => res.json({ ok: true, mode: config.mode }));
+  api.get('/health', async (req, res, next) => {
+    try {
+      const setup = await db.one(`SELECT value FROM app_meta WHERE key = 'owner_setup'`);
+      res.json({ ok: true, mode: config.mode, setupRequired: setup?.value === 'open' });
+    } catch (error) {
+      next(error);
+    }
+  });
   api.use('/auth', authRoutes);
   api.use(authenticate);
   api.get('/events', sseHandler);
@@ -50,7 +58,6 @@ export function createApp() {
   api.use('/sales', salesRoutes);
   api.use('/purchases', purchaseRoutes);
   api.use('/suppliers', supplierRoutes);
-  api.use('/users', users);
   api.use('/settings', settings);
   api.use('/audit', auditLog);
   api.use('/backup', backup);

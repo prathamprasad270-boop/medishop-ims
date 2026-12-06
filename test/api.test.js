@@ -2,6 +2,7 @@
 // Runs against a throwaway demo database (or DATABASE_URL if TEST_DATABASE_URL is set).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import bcrypt from 'bcryptjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,6 +17,7 @@ process.env.PG_PORT = String(56000 + Math.floor(Math.random() * 2000));
 const { initDb, db, migrateUsernames } = await import('../server/db/index.js');
 const { bootstrap } = await import('../server/seed/bootstrap.js');
 const { createApp } = await import('../server/app.js');
+const { config } = await import('../server/config.js');
 
 let server, base;
 const jar = {};
@@ -43,9 +45,6 @@ before(async () => {
   await bootstrap();
   server = createApp().listen(0);
   base = `http://127.0.0.1:${server.address().port}`;
-  assert.equal((await login('admin', 'admin', 'Admin@123')).status, 200);
-  assert.equal((await login('pharm', 'pharmacist', 'Pharma@123')).status, 200);
-  assert.equal((await login('staff', 'staff', 'Staff@123')).status, 200);
 });
 
 after(async () => {
@@ -54,11 +53,60 @@ after(async () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
+test('one-time migration removes accounts but preserves pharmacy data and sanitizes app backups', async () => {
+  const before = {
+    medicines: (await db.one('SELECT COUNT(*)::int AS n FROM medicines')).n,
+    sales: (await db.one('SELECT COUNT(*)::int AS n FROM sales')).n,
+  };
+  await db.query(
+    `INSERT INTO users (name, username, password_hash, role) VALUES
+      ('Old administrator', 'oldadmin', $1, 'admin'),
+      ('Old staff', 'oldstaff', $1, 'staff')`,
+    [await bcrypt.hash('OldPassword123', 10)]
+  );
+  fs.mkdirSync(config.backupDir, { recursive: true });
+  const oldBackupPath = path.join(config.backupDir, 'medishop-old.json');
+  fs.writeFileSync(oldBackupPath, JSON.stringify({
+    app: 'medishop-ims',
+    format: 1,
+    tables: {
+      users: [{ id: 1, username: 'oldadmin', password_hash: 'old-hash' }],
+      sales: [{ user_id: 1 }],
+    },
+  }));
+  await db.query("DELETE FROM app_meta WHERE key = 'single_owner_reset_v1'");
+  await bootstrap();
+  assert.equal((await db.one('SELECT COUNT(*)::int AS n FROM users')).n, 0);
+  assert.deepEqual({
+    medicines: (await db.one('SELECT COUNT(*)::int AS n FROM medicines')).n,
+    sales: (await db.one('SELECT COUNT(*)::int AS n FROM sales')).n,
+  }, before);
+  const sanitized = JSON.parse(fs.readFileSync(oldBackupPath, 'utf8'));
+  assert.equal(Object.hasOwn(sanitized.tables, 'users'), false);
+  assert.equal(sanitized.tables.sales[0].user_id, null);
+  fs.rmSync(oldBackupPath, { force: true });
+
+  const owner = await call('admin', 'POST', '/api/auth/register', { username: 'admin', password: 'Admin@123' });
+  assert.equal(owner.status, 201);
+  for (const [name, username, password, role] of [
+    ['Test pharmacist', 'pharmacist', 'Pharma@123', 'pharmacist'],
+    ['Test staff', 'staff', 'Staff@123', 'staff'],
+  ]) {
+    await db.query(
+      'INSERT INTO users (name, username, password_hash, role) VALUES ($1,$2,$3,$4)',
+      [name, username, await bcrypt.hash(password, 10), role]
+    );
+  }
+  assert.equal((await login('pharm', 'pharmacist', 'Pharma@123')).status, 200);
+  assert.equal((await login('staff', 'staff', 'Staff@123')).status, 200);
+});
+
 test('authentication and CSRF header', async () => {
   assert.equal((await login('x', 'admin', 'wrong-pass1')).status, 401);
   assert.equal((await call('email-login', 'POST', '/api/auth/login', { username: 'admin@demo.pharmacy', password: 'Admin@123' })).status, 422);
   const me = await call('admin', 'GET', '/api/auth/me');
   assert.equal(me.data.user.role, 'admin');
+  assert.equal(me.data.user.username, 'admin');
   assert.equal(me.data.app.mode, 'demo');
   const noHeader = await fetch(base + '/api/auth/logout', { method: 'POST' });
   assert.equal(noHeader.status, 403);
@@ -77,42 +125,24 @@ test('legacy email accounts migrate to unique usernames', async () => {
   assert.deepEqual(rows.map((u) => u.username), ['legacy', 'legacy-1']);
 });
 
-test('public registration creates Staff accounts that require admin approval', async () => {
-  const signup = await call('new-user', 'POST', '/api/auth/register', {
-    username: 'pendingstaff',
-    password: 'Welcome123',
-    role: 'admin',
-  });
-  assert.equal(signup.status, 201, JSON.stringify(signup.data));
-  assert.match(signup.data.message, /administrator must approve/i);
-  const pending = (await call('admin', 'GET', '/api/users')).data.find((u) => u.username === 'pendingstaff');
-  assert.equal(pending.role, 'staff', 'public registration cannot select a privileged role');
-  assert.equal(pending.is_active, false);
-  assert.equal(pending.registration_pending, true);
-  assert.equal((await login('new-user', 'pendingstaff', 'Welcome123')).status, 403);
-
-  const approved = await call('admin', 'PUT', `/api/users/${pending.id}`, {
-    name: pending.name, username: pending.username, role: pending.role, is_active: true,
-  });
-  assert.equal(approved.status, 200);
-  assert.equal(approved.data.registration_pending, false);
-  assert.equal((await login('new-user', 'pendingstaff', 'Welcome123')).status, 200);
-  assert.equal((await call('other-user', 'POST', '/api/auth/register', {
-    username: 'PENDINGSTAFF', password: 'Welcome123',
+test('first signup creates the owner and later signups are refused', async () => {
+  const me = await call('admin', 'GET', '/api/auth/me');
+  assert.equal(me.data.user.username, 'admin');
+  assert.equal((await call('owner-status', 'GET', '/api/health')).data.setupRequired, false);
+  assert.equal((await call('second-owner', 'POST', '/api/auth/register', {
+    username: 'secondowner', password: 'Welcome123',
   })).status, 409);
-  assert.equal((await call('invalid-user', 'POST', '/api/auth/register', {
-    username: 'a!', password: 'Welcome123',
+  assert.equal((await call('invalid-owner', 'POST', '/api/auth/register', {
+    username: 'invalid-name', password: 'Welcome123',
   })).status, 422);
-  assert.equal((await call('invalid-hyphen-user', 'POST', '/api/auth/register', {
-    username: 'new-staff', password: 'Welcome123',
-  })).status, 422);
+  assert.equal((await call('admin', 'GET', '/api/users')).status, 404);
 });
 
 test('role-based access control', async () => {
   assert.equal((await call('staff', 'GET', '/api/medicines')).status, 200);
   assert.equal((await call('staff', 'POST', '/api/sales/quote', { items: [{ medicine_id: 1, quantity: 1 }] })).status, 403);
   assert.equal((await call('staff', 'GET', '/api/reports/profit')).status, 403);
-  assert.equal((await call('pharm', 'GET', '/api/users')).status, 403);
+  assert.equal((await call('pharm', 'GET', '/api/users')).status, 404);
   assert.equal((await call('pharm', 'POST', '/api/medicines', {})).status, 403);
   const dash = await call('staff', 'GET', '/api/dashboard');
   assert.equal(dash.status, 200);
@@ -291,26 +321,20 @@ test('settings and permissions take effect', async () => {
   assert.deepEqual((await call('pharm', 'GET', '/api/expiry/summary')).data.windows, [15, 45, 90]);
 });
 
-test('user management safeguards', async () => {
-  const users = (await call('admin', 'GET', '/api/users')).data;
-  const me = users.find((u) => u.username === 'admin');
-  const r = await call('admin', 'PUT', `/api/users/${me.id}`, { name: me.name, username: me.username, role: 'staff', is_active: true });
-  assert.equal(r.status, 409, 'cannot demote the last admin');
-  const weak = await call('admin', 'POST', '/api/users', { name: 'New', username: 'newstaff', role: 'staff', password: 'short' });
-  assert.equal(weak.status, 422);
-  const ok = await call('admin', 'POST', '/api/users', { name: 'New', username: 'newstaff', role: 'staff', password: 'Welcome123' });
-  assert.equal(ok.status, 201);
+test('single-owner deployments do not expose user-management endpoints', async () => {
+  assert.equal((await call('admin', 'GET', '/api/users')).status, 404);
+  assert.equal((await call('admin', 'POST', '/api/users', { username: 'secondowner', password: 'Welcome123' })).status, 404);
 });
 
 test('backup and restore round-trip', async () => {
   const res = await call('admin', 'GET', '/api/backup/download', undefined, { raw: true });
-  const json = await res.text();
-  const payload = JSON.parse(json);
+  const payload = JSON.parse(await res.text());
   assert.ok(payload.tables.medicines.length > 40);
-  payload.tables.users = payload.tables.users.map((user) => {
-    const { username, ...legacyUser } = user;
-    return { ...legacyUser, email: `${username}@legacy.test` };
-  });
+  assert.equal(Object.hasOwn(payload.tables, 'users'), false, 'backups never contain account credentials');
+  const ownerHash = (await db.one("SELECT password_hash FROM users WHERE username = 'admin'")).password_hash;
+  payload.tables.users = [{ id: 999, email: 'old@legacy.test', password_hash: 'old-hash' }];
+  payload.tables.sales[0].user_id = 999;
+  const json = JSON.stringify(payload);
   const before = (await call('admin', 'GET', `/api/medicines/${medId}`)).data.medicine.available;
   await call('admin', 'POST', '/api/stock/adjust', { batch_id: batchB, direction: 'in', quantity: 50, reason: 'to be rolled back' });
   const fd = new FormData();
@@ -318,6 +342,8 @@ test('backup and restore round-trip', async () => {
   fd.append('confirm', 'RESTORE');
   const rr = await call('admin', 'POST', '/api/backup/restore', fd);
   assert.equal(rr.status, 200, JSON.stringify(rr.data));
+  assert.equal((await db.one("SELECT password_hash FROM users WHERE username = 'admin'")).password_hash, ownerHash);
+  assert.equal((await db.one('SELECT user_id FROM sales WHERE id = $1', [payload.tables.sales[0].id])).user_id, null);
   const after = (await call('admin', 'GET', `/api/medicines/${medId}`)).data.medicine.available;
   assert.equal(after, before);
   // sequences continue after restore
