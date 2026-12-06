@@ -79,29 +79,32 @@ test('legacy email accounts migrate to unique usernames', async () => {
 
 test('public registration creates Staff accounts that require admin approval', async () => {
   const signup = await call('new-user', 'POST', '/api/auth/register', {
-    username: 'pending-staff',
+    username: 'pendingstaff',
     password: 'Welcome123',
     role: 'admin',
   });
   assert.equal(signup.status, 201, JSON.stringify(signup.data));
   assert.match(signup.data.message, /administrator must approve/i);
-  const pending = (await call('admin', 'GET', '/api/users')).data.find((u) => u.username === 'pending-staff');
+  const pending = (await call('admin', 'GET', '/api/users')).data.find((u) => u.username === 'pendingstaff');
   assert.equal(pending.role, 'staff', 'public registration cannot select a privileged role');
   assert.equal(pending.is_active, false);
   assert.equal(pending.registration_pending, true);
-  assert.equal((await login('new-user', 'pending-staff', 'Welcome123')).status, 403);
+  assert.equal((await login('new-user', 'pendingstaff', 'Welcome123')).status, 403);
 
   const approved = await call('admin', 'PUT', `/api/users/${pending.id}`, {
     name: pending.name, username: pending.username, role: pending.role, is_active: true,
   });
   assert.equal(approved.status, 200);
   assert.equal(approved.data.registration_pending, false);
-  assert.equal((await login('new-user', 'pending-staff', 'Welcome123')).status, 200);
+  assert.equal((await login('new-user', 'pendingstaff', 'Welcome123')).status, 200);
   assert.equal((await call('other-user', 'POST', '/api/auth/register', {
-    username: 'PENDING-STAFF', password: 'Welcome123',
+    username: 'PENDINGSTAFF', password: 'Welcome123',
   })).status, 409);
   assert.equal((await call('invalid-user', 'POST', '/api/auth/register', {
     username: 'a!', password: 'Welcome123',
+  })).status, 422);
+  assert.equal((await call('invalid-hyphen-user', 'POST', '/api/auth/register', {
+    username: 'new-staff', password: 'Welcome123',
   })).status, 422);
 });
 
@@ -293,9 +296,9 @@ test('user management safeguards', async () => {
   const me = users.find((u) => u.username === 'admin');
   const r = await call('admin', 'PUT', `/api/users/${me.id}`, { name: me.name, username: me.username, role: 'staff', is_active: true });
   assert.equal(r.status, 409, 'cannot demote the last admin');
-  const weak = await call('admin', 'POST', '/api/users', { name: 'New', username: 'new-staff', role: 'staff', password: 'short' });
+  const weak = await call('admin', 'POST', '/api/users', { name: 'New', username: 'newstaff', role: 'staff', password: 'short' });
   assert.equal(weak.status, 422);
-  const ok = await call('admin', 'POST', '/api/users', { name: 'New', username: 'new-staff', role: 'staff', password: 'Welcome123' });
+  const ok = await call('admin', 'POST', '/api/users', { name: 'New', username: 'newstaff', role: 'staff', password: 'Welcome123' });
   assert.equal(ok.status, 201);
 });
 

@@ -30,7 +30,7 @@ function UserForm({ open, onClose, user, onSaved }) {
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
         {f.errors._form && <Alert tone="red">{f.errors._form}</Alert>}
         <Field label="Full name" required error={f.errors.name}><Input {...f.bind('name')} /></Field>
-        <Field label="Username" required error={f.errors.username}><Input autoComplete="username" {...f.bind('username')} /></Field>
+        <Field label="Username" required error={f.errors.username} hint="3–32 letters and numbers only."><Input autoComplete="username" {...f.bind('username')} /></Field>
         <Field label="Role" error={f.errors.role} hint={ROLE_INFO[f.values.role]}>
           <Select {...f.bind('role')}><option value="admin">Admin</option><option value="pharmacist">Pharmacist</option><option value="staff">Staff</option></Select>
         </Field>

@@ -17,10 +17,13 @@ export const passwordRule = z.string()
 
 export const usernameRule = z.string().trim().min(3, 'Username must be at least 3 characters')
   .max(32, 'Username must be at most 32 characters')
-  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'Use letters, numbers, dots, underscores or hyphens; start with a letter or number');
+  .regex(/^[A-Za-z0-9]+$/, 'Username can contain only letters and numbers');
+
+const loginUsernameRule = z.string().trim().min(3).max(32)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'Invalid username');
 
 r.post('/login', ah(async (req, res) => {
-  const { username, password } = parse(z.object({ username: usernameRule, password: z.string().min(1, 'Password is required') }), req.body);
+  const { username, password } = parse(z.object({ username: loginUsernameRule, password: z.string().min(1, 'Password is required') }), req.body);
   const throttle = loginThrottle(`${username.toLowerCase()}|${req.ip}`);
   if (throttle.blocked) throw new HttpError(429, 'Too many failed attempts. Try again in 15 minutes.');
   const user = await db.one('SELECT * FROM users WHERE lower(username) = lower($1)', [username]);

@@ -89,7 +89,7 @@ export default function Login() {
             <p className="mt-1 text-sm text-slate-500">New accounts are Staff accounts and require administrator approval.</p>
             <form className="mt-6 space-y-4" onSubmit={register}>
               {registration.errors._form && <Alert tone="red">{registration.errors._form}</Alert>}
-              <Field label="Username" required error={registration.errors.username} hint="3–32 characters: letters, numbers, dots, underscores or hyphens."><Input autoComplete="username" autoFocus {...registration.bind('username')} /></Field>
+              <Field label="Username" required error={registration.errors.username} hint="3–32 letters and numbers only."><Input autoComplete="username" autoFocus {...registration.bind('username')} /></Field>
               <Field label="Password" required error={registration.errors.password} hint="At least 8 characters, with a letter and a number.">
                 <PasswordInput autoComplete="new-password" {...registration.bind('password')} />
               </Field>
